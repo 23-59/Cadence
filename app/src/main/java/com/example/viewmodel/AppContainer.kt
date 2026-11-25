@@ -1,0 +1,63 @@
+package com.example.viewmodel
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import com.example.audio.GlobalPlaybackController
+import com.example.data.local.CadenceDatabase
+import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.repository.CadenceRepository
+import com.example.network.GeminiTranscriptionClient
+
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+
+    val database: CadenceDatabase by lazy { CadenceDatabase.getInstance(appContext) }
+    val repository: CadenceRepository by lazy { CadenceRepository(appContext, database.cadenceDao()) }
+    val preferences: UserPreferencesRepository by lazy { UserPreferencesRepository(appContext) }
+    val geminiClient: GeminiTranscriptionClient by lazy { GeminiTranscriptionClient() }
+    val playbackController: GlobalPlaybackController by lazy { GlobalPlaybackController(repository) }
+
+    val libraryViewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return LibraryViewModel(repository, preferences, playbackController) as T
+        }
+    }
+
+    val importViewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return ImportViewModel(repository, preferences, geminiClient) as T
+        }
+    }
+
+    val savedViewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return SavedViewModel(repository) as T
+        }
+    }
+
+    val insightsViewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return InsightsViewModel(repository) as T
+        }
+    }
+
+    fun readerViewModelFactory(bookId: Long, startWordIndex: Int?): ViewModelProvider.Factory =
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return ReaderViewModel(
+                    bookId = bookId,
+                    initialStartWord = startWordIndex,
+                    repository = repository,
+                    preferences = preferences,
+                    geminiClient = geminiClient,
+                    playbackController = playbackController
+                ) as T
+            }
+        }
+}

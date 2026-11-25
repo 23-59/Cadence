@@ -1,0 +1,296 @@
+<resources>
+    <string name="app_name">Cadence</string>
+
+    <!-- Navigation -->
+    <string name="nav_library">Shelf</string>
+    <string name="nav_import">Studio</string>
+    <string name="nav_saved">Vault</string>
+
+    <!-- Language & Localization -->
+    <string name="language_section_title">Language</string>
+    <string name="language_system">System</string>
+    <string name="language_english">English</string>
+    <string name="language_persian">فارسی</string>
+    <string name="language_toggle_cd">Switch app language</string>
+
+    <!-- Shelf / Library Screen -->
+    <string name="library_brand_overline">CADENCE GLASS STUDIO</string>
+    <string name="library_greeting">Read in Rhythm</string>
+    <string name="library_editions_one">%1$s custom edition in your studio</string>
+    <string name="library_editions_many">%1$s custom editions in your studio</string>
+    <string name="library_volumes_one">%1$s volume</string>
+    <string name="library_volumes_many">%1$s volumes</string>
+    <string name="library_continue_reading">NOW IN SESSION</string>
+    <string name="library_resume_action">Resume</string>
+    <string name="library_start_reading">Open</string>
+    <string name="library_recent_title">Recent</string>
+    <string name="library_recent_badge">Last %1$s</string>
+    <string name="library_recent_empty_hint">Open any volume to track your last three reads and progress here.</string>
+    <string name="library_shelf_title">Your Collection</string>
+    <string name="library_filter_all">All</string>
+    <string name="library_filter_audio">Voice Synced</string>
+    <string name="library_filter_text">Silent Read</string>
+    <string name="library_filter_in_progress">Active</string>
+    <string name="library_empty_filter">No volumes match this filter.</string>
+    <string name="library_empty_title">Your shelf awaits its first volume</string>
+    <string name="library_empty_body">Import a PDF or manuscript for distraction-free reading, or drop in an audio track to transcribe and sync every word with Gemini.</string>
+    <string name="library_empty_art_cd">Illuminated book dissolving into soundwaves</string>
+    <string name="library_add_book_fab">Add Volume</string>
+    <string name="library_quick_pdf_title">Import PDF or Text</string>
+    <string name="library_quick_pdf_desc">Offline extraction with instant Gemini OCR for scanned pages</string>
+    <string name="library_quick_auto_title">Transcribe Audio</string>
+    <string name="library_quick_auto_desc">Turn MP3, M4A, or WAV into word-synced prose via Gemini</string>
+    <string name="library_quick_sync_title">Sync Text + Audio</string>
+    <string name="library_quick_sync_desc">Align your manuscript word-for-word with a voiceover</string>
+    <string name="library_gemini_ready">Gemini Live</string>
+    <string name="library_delete_book">Delete volume</string>
+    <string name="library_delete_confirm_title">Remove \"%1$s\"?</string>
+    <string name="library_delete_confirm_body">This removes the volume, synced transcript, and saved bookmarks for this item from your device.</string>
+    <string name="library_synced_percent">%1$s%% synced</string>
+    <string name="library_read_percent">%1$s%% read</string>
+    <string name="library_words_count">%1$s words</string>
+    <string name="library_words_silent_folio">%1$s words • Silent folio</string>
+    <string name="library_card_progress_words">%1$s%% • %2$s words</string>
+    <string name="library_quick_demo_title">Open Interactive App Guide</string>
+    <string name="library_quick_demo_desc">Explore reading, AI explain, bookmarks &amp; voice sync in a live demo volume</string>
+    <string name="library_badge_demo">GUIDE</string>
+    <string name="library_badge_text">TEXT</string>
+
+    <!-- Reader Screen -->
+    <string name="reader_back">Back to shelf</string>
+    <string name="reader_bookmark">Save bookmark</string>
+    <string name="reader_bookmarks_list">Bookmarks and passages</string>
+    <string name="reader_appearance">Typography and glass surface</string>
+    <string name="reader_ai_companion">Gemini Reader Companion</string>
+    <string name="reader_ai_chip">AI</string>
+    <string name="reader_progress_complete">%1$s%% complete</string>
+    <string name="reader_masthead_meta">%1$s • %2$s words</string>
+    <string name="reader_sleep_timer">Sleep timer</string>
+    <string name="reader_sync_to_voice">Sync to Voice</string>
+    <string name="reader_skip_back_15">Skip back 15 seconds</string>
+    <string name="reader_skip_forward_15">Skip forward 15 seconds</string>
+    <string name="reader_play">Play narration</string>
+    <string name="reader_pause">Pause narration</string>
+    <string name="reader_speed_title">Narration Tempo</string>
+    <string name="reader_speed_desc">Adjust voiceover cadence smoothly without pitch distortion.</string>
+    <string name="reader_speed_option_cd">Playback speed %1$s</string>
+    <string name="reader_speed_fine_tune_cd">Fine-tune playback speed (%1$s)</string>
+    <string name="reader_theme_title">Glass Surface &amp; Type</string>
+    <string name="reader_theme_night">Sunset Glass</string>
+    <string name="reader_theme_light">Frosted Pearl</string>
+    <string name="reader_theme_paper">Parchment</string>
+    <string name="reader_font_serif">Literata Serif</string>
+    <string name="reader_font_sans">Jakarta Sans</string>
+    <string name="reader_font_size">Type Scale</string>
+    <string name="reader_line_spacing">Leading</string>
+    <string name="reader_auto_scroll">Auto-Follow Voice</string>
+    <string name="reader_sleep_title">Sleep Timer</string>
+    <string name="sleep_opt_off">Off</string>
+    <string name="sleep_opt_5m">5 min</string>
+    <string name="sleep_opt_15m">15 min</string>
+    <string name="sleep_opt_30m">30 min</string>
+    <string name="sleep_opt_45m">45 min</string>
+    <string name="sleep_opt_end">End of volume</string>
+    <string name="reader_sleep_off">Off</string>
+    <string name="reader_sleep_end_of_book">End of volume</string>
+    <string name="reader_sleep_finished">Sleep timer finished — playback paused</string>
+    <string name="reader_tap_word_hint">Tap word to jump • Long-press or drag handles to select • Tap margin to hide controls</string>
+    <string name="reader_silent_hint">Silent folio • Long-press any word or drag handles to extend selection</string>
+    <string name="reader_silent_mode_label">Silent Reading Mode</string>
+    <string name="reader_silent_mode_sub">Attach an audio track for word-by-word Gemini sync</string>
+    <string name="reader_attach_audio_action">Attach Audio</string>
+    <string name="reader_audio_attached_success">Voiceover synced word-by-word!</string>
+    <string name="reader_save_passage_title">Clip Passage to Vault</string>
+    <string name="reader_save_passage_note_hint">Add a margin note…</string>
+    <string name="reader_save_passage_action">Save to Vault</string>
+    <string name="reader_bookmark_added">Bookmark saved</string>
+    <string name="reader_passage_saved">Passage clipped to Vault</string>
+    <string name="bookmarks_sheet_empty">No bookmarks or clipped passages in this volume yet. Tap the bookmark icon or long-press any word to save.</string>
+
+    <!-- Mini Player -->
+    <string name="mini_player_playing">Playing narration</string>
+    <string name="mini_player_paused">Paused</string>
+
+    <!-- Word & Text Selection Popover Actions -->
+    <string name="popover_ai_explain">AI Explain</string>
+    <string name="popover_copy">Copy</string>
+    <string name="popover_copied">Copied to clipboard</string>
+    <string name="popover_highlight">Highlight</string>
+    <string name="popover_highlighted">Passage highlighted in Vault</string>
+    <string name="popover_note">Add Note</string>
+    <string name="popover_share">Share</string>
+    <string name="popover_jump">Listen</string>
+    <string name="popover_clip">Clip</string>
+    <string name="popover_mark">Bookmark</string>
+    <string name="popover_sentence">Sentence</string>
+    <string name="popover_paragraph">Paragraph</string>
+    <string name="popover_words_count">%1$s words</string>
+    <string name="popover_single_word">1 word</string>
+    <string name="popover_prev_word">+ Prev</string>
+    <string name="popover_next_word">Next +</string>
+    <string name="popover_expand_start_cd">Extend selection start backward</string>
+    <string name="popover_shrink_start_cd">Trim one word from selection start</string>
+    <string name="popover_expand_end_cd">Extend selection end forward</string>
+    <string name="popover_shrink_end_cd">Trim one word from selection end</string>
+    <string name="popover_copy_ai_cd">Copy explanation</string>
+    <string name="popover_gemini_explain_badge">GEMINI EXPLAIN</string>
+
+    <!-- Active Highlight Customization -->
+    <string name="highlight_section_title">Active Text Highlight</string>
+    <string name="highlight_style_title">Highlight Style</string>
+    <string name="highlight_preview_before">Every </string>
+    <string name="highlight_preview_active">luminous</string>
+    <string name="highlight_preview_after"> word flows in rhythm.</string>
+    <string name="highlight_theme_sync">Palette</string>
+    <string name="highlight_theme_amber">Amber</string>
+    <string name="highlight_theme_cyan">Cyan</string>
+    <string name="highlight_theme_rose">Rose</string>
+    <string name="highlight_theme_mint">Mint</string>
+    <string name="highlight_theme_violet">Violet</string>
+    <string name="highlight_theme_custom">Custom</string>
+    <string name="highlight_custom_title">Define Custom Colors</string>
+    <string name="highlight_custom_subtitle">Customize highlight &amp; text ink freely</string>
+    <string name="highlight_target_pill">Highlight Color</string>
+    <string name="highlight_target_ink">Text Color</string>
+    <string name="highlight_ink_auto">Auto</string>
+    <string name="highlight_hex_label">Hex Code</string>
+    <string name="highlight_quick_swatches">Quick Picks</string>
+    <string name="highlight_hue_cd">Select highlight color hue</string>
+    <string name="highlight_sv_cd">Select color saturation and brightness</string>
+    <string name="highlight_style_pill">Glass Pill</string>
+    <string name="highlight_style_marker">Marker</string>
+    <string name="highlight_style_underline">Underline</string>
+    <string name="highlight_style_ink">Ink Only</string>
+
+    <!-- Gemini AI Companion Sheet -->
+    <string name="ai_companion_title">Gemini Companion</string>
+    <string name="ai_companion_subtitle">Instant analysis grounded in this volume</string>
+    <string name="ai_action_summary">Summarize</string>
+    <string name="ai_action_explain">Explain Passage</string>
+    <string name="ai_action_takeaways">Key Takeaways</string>
+    <string name="ai_ask_placeholder">Ask anything about this text…</string>
+    <string name="ai_ask_send">Send question</string>
+    <string name="ai_thinking">Gemini is reading…</string>
+    <string name="ai_companion_empty_hint">Tap an insight above or ask a question below to explore themes, clarify passages, or summarize this volume live with Gemini.</string>
+
+    <!-- Import & Sync Studio Screen -->
+    <string name="import_overline">LIQUID SYNC STUDIO</string>
+    <string name="import_studio_badge">GEMINI STUDIO</string>
+    <string name="import_title">Create a Volume</string>
+    <string name="import_subtitle">Import PDFs and scripts offline, or harness Gemini to transcribe and align voiceovers word-by-word.</string>
+    <string name="import_mode_pdf_text">Document</string>
+    <string name="import_mode_auto">Transcribe</string>
+    <string name="import_mode_align">Align Audio</string>
+    <string name="import_desc_pdf">Bind PDFs or manuscripts offline with instant Gemini OCR for scanned pages.</string>
+    <string name="import_desc_auto">Drop any narration track to transcribe and align every spoken word with Gemini.</string>
+    <string name="import_desc_sync">Pair your manuscript with an audiobook track for word-by-word voice sync.</string>
+    <string name="import_tag_pdf">Offline + OCR</string>
+    <string name="import_tag_auto">Voice → Text</string>
+    <string name="import_tag_sync">Text + Voice</string>
+    <string name="import_step_source">Source</string>
+    <string name="import_step_edition">Edition</string>
+    <string name="import_step_bind">Bind</string>
+    <string name="import_default_new_volume">New Volume</string>
+    <string name="import_default_author">Cadence</string>
+    <string name="import_default_untitled">Untitled</string>
+    <string name="import_default_edition">Cadence Edition</string>
+    <string name="import_pick_pdf">Pick PDF</string>
+    <string name="import_pick_txt">Pick .txt</string>
+    <string name="import_pick_audio">Select Audio Track</string>
+    <string name="import_audio_formats">MP3, M4A, WAV, OGG, AAC • up to 19 MB</string>
+    <string name="import_change_audio">Replace</string>
+    <string name="import_book_title_label">Volume Title</string>
+    <string name="import_author_label">Author or Narrator</string>
+    <string name="import_text_label">Manuscript Text</string>
+    <string name="import_text_placeholder">Paste prose or import a .pdf / .txt file above…</string>
+    <string name="import_pdf_pages">%1$s • %2$s pages</string>
+    <string name="import_scanned_pdf_title">Scanned PDF Detected</string>
+    <string name="import_scanned_pdf_body">No embedded text layer was found offline. Extract every page cleanly with Gemini Vision OCR.</string>
+    <string name="import_scanned_pdf_action">Extract with Gemini</string>
+    <string name="import_offline_badge">Instant offline extraction • Gemini OCR ready</string>
+    <string name="import_gemini_badge">Powered by Firebase AI Logic • No API key needed</string>
+    <string name="import_gemini_engine_footer">Gemini 3.8 Flash • Firebase AI Logic</string>
+    <string name="import_cover_style">Edition Binding</string>
+    <string name="import_pick_cover">Custom Cover</string>
+    <string name="import_save_text_book">Add to Shelf</string>
+    <string name="import_start_transcribe">Transcribe &amp; Sync</string>
+    <string name="import_start_align">Align Text &amp; Voice</string>
+    <string name="import_working">Working…</string>
+    <string name="import_status_preparing">Inspecting media…</string>
+    <string name="import_status_uploading">Sending to Gemini…</string>
+    <string name="import_status_transcribing">Syncing word timestamps…</string>
+    <string name="import_status_saving">Binding volume…</string>
+
+    <!-- Vault / Saved Screen -->
+    <string name="saved_overline">READING VAULT</string>
+    <string name="saved_title">Highlights &amp; Marks</string>
+    <string name="saved_filter_all">All</string>
+    <string name="saved_filter_passages">Highlights</string>
+    <string name="saved_filter_bookmarks">Bookmarks</string>
+    <string name="saved_empty_title">Your vault is quiet</string>
+    <string name="saved_empty_body">Long-press any word while reading to open the floating glass bar for instant highlights, bookmarks, and AI explanations.</string>
+    <string name="saved_open_shelf">Open Shelf</string>
+    <string name="saved_open_in_reader">Jump to Line</string>
+    <string name="saved_delete">Remove</string>
+
+    <!-- Theme Picker & Lighting Mode -->
+    <string name="theme_picker_title">Atmosphere &amp; Theme</string>
+    <string name="theme_picker_subtitle">Choose your living mesh palette and adaptive frosted glass.</string>
+    <string name="theme_picker_button">Theme</string>
+    <string name="appearance_section_title">Lighting &amp; Glass Frost</string>
+    <string name="appearance_mode_dark">Dark</string>
+    <string name="appearance_mode_light">Light</string>
+    <string name="appearance_mode_system">System</string>
+    <string name="appearance_mode_dark_hint">Translucent dark glass tuned for low-light reading</string>
+    <string name="appearance_mode_light_hint">Higher-opacity daylight frost for crisp outdoor readability</string>
+    <string name="appearance_mode_system_hint">Automatically adapts glass opacity to device lighting</string>
+    <string name="appearance_toggle_to_light_cd">Switch to light mode</string>
+    <string name="appearance_toggle_to_dark_cd">Switch to dark mode</string>
+    <string name="palette_liquid_sunset_name">Liquid Sunset</string>
+    <string name="palette_liquid_sunset_sub">Coral, velvet rose &amp; warm amber</string>
+    <string name="palette_aurora_mint_name">Aurora Mint</string>
+    <string name="palette_aurora_mint_sub">Emerald teal, cyan mist &amp; indigo</string>
+    <string name="palette_midnight_ocean_name">Midnight Ocean</string>
+    <string name="palette_midnight_ocean_sub">Electric cobalt, cerulean &amp; violet</string>
+    <string name="palette_velvet_orchid_name">Velvet Orchid</string>
+    <string name="palette_velvet_orchid_sub">Royal violet, magenta &amp; rose gold</string>
+    <string name="palette_golden_amber_name">Golden Amber</string>
+    <string name="palette_golden_amber_sub">Warm honey, copper &amp; crimson</string>
+
+    <!-- Reading Insights -->
+    <string name="insights_overline">READING TELEMETRY</string>
+    <string name="insights_title">Reading Insights</string>
+    <string name="insights_summary_action">View Details</string>
+    <string name="insights_metric_time">Time Read</string>
+    <string name="insights_metric_words">Words Read</string>
+    <string name="insights_metric_speed">Avg Speed</string>
+    <string name="insights_wpm_unit">WPM</string>
+    <string name="insights_wpm_badge">%1$s WPM</string>
+    <string name="insights_dash_wpm">— WPM</string>
+    <string name="insights_weekly_title">7-Day Reading Rhythm</string>
+    <string name="insights_mode_split_title">Listening vs. Silent Read</string>
+    <string name="insights_mode_voice">Voice Synced</string>
+    <string name="insights_mode_silent">Silent Read</string>
+    <string name="insights_by_volume_title">By Volume</string>
+    <string name="insights_recent_sessions_title">Recent Sessions</string>
+    <string name="insights_sessions_volumes">%1$s sessions • %2$s volumes</string>
+    <string name="insights_peak_prefix">Peak %1$s</string>
+    <string name="insights_last_7_days">Last 7 days</string>
+    <string name="insights_today">Today</string>
+    <string name="insights_words_short">%1$sw</string>
+    <string name="insights_minutes_short">%1$sm</string>
+    <string name="library_weekly_habits_title">Weekly Reading Habits</string>
+    <string name="library_weekly_habits_sub">Daily reading time</string>
+    <string name="insights_session_words_wpm">%1$s words • %2$s WPM</string>
+    <string name="insights_empty_title">No reading sessions recorded yet</string>
+    <string name="insights_empty_body">Open any document or voice-synced book and read or listen for a few seconds to start tracking your time, words processed, and reading pace.</string>
+    <string name="insights_clear_action">Reset Stats</string>
+    <string name="insights_clear_confirm_title">Reset reading insights?</string>
+    <string name="insights_clear_confirm_body">This clears your recorded reading sessions and pace history. Your books and saved passages remain untouched.</string>
+
+    <!-- Generic -->
+    <string name="cancel">Cancel</string>
+    <string name="retry">Retry</string>
+    <string name="close">Close</string>
+    <string name="selected">Selected</string>
+</resources>

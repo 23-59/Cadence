@@ -1,0 +1,296 @@
+<resources>
+    <string name="app_name">کدنس</string>
+
+    <!-- Navigation -->
+    <string name="nav_library">قفسه</string>
+    <string name="nav_import">استودیو</string>
+    <string name="nav_saved">گنجینه</string>
+
+    <!-- Language & Localization -->
+    <string name="language_section_title">زبان برنامه</string>
+    <string name="language_system">زبان دستگاه</string>
+    <string name="language_english">English</string>
+    <string name="language_persian">فارسی</string>
+    <string name="language_toggle_cd">تغییر زبان برنامه</string>
+
+    <!-- Shelf / Library Screen -->
+    <string name="library_brand_overline">استودیو شیشه‌ای کدنس</string>
+    <string name="library_greeting">بخوانید با ریتم</string>
+    <string name="library_editions_one">%1$s نسخه اختصاصی در کتابخانه شما</string>
+    <string name="library_editions_many">%1$s نسخه اختصاصی در کتابخانه شما</string>
+    <string name="library_volumes_one">%1$s جلد</string>
+    <string name="library_volumes_many">%1$s جلد</string>
+    <string name="library_continue_reading">در حال مطالعه</string>
+    <string name="library_resume_action">ادامه</string>
+    <string name="library_start_reading">باز کردن</string>
+    <string name="library_recent_title">اخیر</string>
+    <string name="library_recent_badge">%1$s کتاب اخیر</string>
+    <string name="library_recent_empty_hint">هر کتابی را باز کنید تا سه مطالعه اخیر و میزان پیشرفت شما اینجا نمایش داده شود.</string>
+    <string name="library_shelf_title">مجموعه شما</string>
+    <string name="library_filter_all">همه</string>
+    <string name="library_filter_audio">همگام با صدا</string>
+    <string name="library_filter_text">متن تنها</string>
+    <string name="library_filter_in_progress">در حال خواندن</string>
+    <string name="library_empty_filter">هیچ جلدی با این فیلتر یافت نشد.</string>
+    <string name="library_empty_title">قفسه شما در انتظار اولین کتاب است</string>
+    <string name="library_empty_body">یک فایل PDF یا متن را برای مطالعه بدون حواس‌پرتی وارد کنید، یا یک فایل صوتی بیفزایید تا با جمینای کلمه‌به‌کلمه همگام شود.</string>
+    <string name="library_empty_art_cd">تصویرسازی کتاب درخشان با امواج صوتی</string>
+    <string name="library_add_book_fab">افزودن جلد</string>
+    <string name="library_quick_pdf_title">وارد کردن PDF یا متن</string>
+    <string name="library_quick_pdf_desc">استخراج آفلاین همراه با تشخیص متن فوری جمینای برای صفحات اسکن‌شده</string>
+    <string name="library_quick_auto_title">تبدیل صدا به متن</string>
+    <string name="library_quick_auto_desc">تبدیل فایل‌های MP3، M4A یا WAV به متن همگام‌شده با جمینای</string>
+    <string name="library_quick_sync_title">همگام‌سازی متن و صدا</string>
+    <string name="library_quick_sync_desc">تطبیق دقیق و کلمه‌به‌کلمه متن با صدای گوینده</string>
+    <string name="library_gemini_ready">جمینای زنده</string>
+    <string name="library_delete_book">حذف جلد</string>
+    <string name="library_delete_confirm_title">حذف «%1$s»؟</string>
+    <string name="library_delete_confirm_body">این جلد، رونوشت همگام‌شده و نشانک‌های ذخیره شده آن از دستگاه شما حذف خواهد شد.</string>
+    <string name="library_synced_percent">٪%1$s همگام‌شده</string>
+    <string name="library_read_percent">٪%1$s خوانده‌شده</string>
+    <string name="library_words_count">%1$s کلمه</string>
+    <string name="library_words_silent_folio">%1$s کلمه • مطالعه متنی</string>
+    <string name="library_card_progress_words">٪%1$s • %2$s کلمه</string>
+    <string name="library_quick_demo_title">باز کردن راهنمای تعاملی برنامه</string>
+    <string name="library_quick_demo_desc">امتحان مطالعه، توضیح هوشمند جمینای، نشانک و همگام‌سازی در یک کتابچه نمایشی</string>
+    <string name="library_badge_demo">راهنما</string>
+    <string name="library_badge_text">متن</string>
+
+    <!-- Reader Screen -->
+    <string name="reader_back">بازگشت به قفسه</string>
+    <string name="reader_bookmark">ذخیره نشانک</string>
+    <string name="reader_bookmarks_list">نشانک‌ها و بریده‌ها</string>
+    <string name="reader_appearance">تایپوگرافی و ظاهر شیشه‌ای</string>
+    <string name="reader_ai_companion">همراه هوشمند جمینای</string>
+    <string name="reader_ai_chip">هوش</string>
+    <string name="reader_progress_complete">٪%1$s تکمیل‌شده</string>
+    <string name="reader_masthead_meta">%1$s • %2$s کلمه</string>
+    <string name="reader_sleep_timer">زمان‌سنج خواب</string>
+    <string name="reader_sync_to_voice">همگام‌سازی با صدا</string>
+    <string name="reader_skip_back_15">۱۵ ثانیه به عقب</string>
+    <string name="reader_skip_forward_15">۱۵ ثانیه به جلو</string>
+    <string name="reader_play">پخش روایت</string>
+    <string name="reader_pause">توقف روایت</string>
+    <string name="reader_speed_title">سرعت روایت</string>
+    <string name="reader_speed_desc">سرعت خوانش گوینده را بدون تغییر زیر و بمی صدا تنظیم کنید.</string>
+    <string name="reader_speed_option_cd">سرعت پخش %1$s</string>
+    <string name="reader_speed_fine_tune_cd">تنظیم دقیق سرعت پخش (%1$s)</string>
+    <string name="reader_theme_title">سطح شیشه‌ای و فونت</string>
+    <string name="reader_theme_night">شیشه غروب</string>
+    <string name="reader_theme_light">مروارید مات</string>
+    <string name="reader_theme_paper">کاغذ گرم</string>
+    <string name="reader_font_serif">فونت سریف</string>
+    <string name="reader_font_sans">فونت سنس</string>
+    <string name="reader_font_size">اندازه قلم</string>
+    <string name="reader_line_spacing">فاصله خطوط</string>
+    <string name="reader_auto_scroll">پیمایش خودکار با صدا</string>
+    <string name="reader_sleep_title">زمان‌سنج خواب</string>
+    <string name="sleep_opt_off">خاموش</string>
+    <string name="sleep_opt_5m">۵ دقیقه</string>
+    <string name="sleep_opt_15m">۱۵ دقیقه</string>
+    <string name="sleep_opt_30m">۳۰ دقیقه</string>
+    <string name="sleep_opt_45m">۴۵ دقیقه</string>
+    <string name="sleep_opt_end">پایان کتاب</string>
+    <string name="reader_sleep_off">خاموش</string>
+    <string name="reader_sleep_end_of_book">پایان کتاب</string>
+    <string name="reader_sleep_finished">زمان‌سنج خواب به پایان رسید — پخش متوقف شد</string>
+    <string name="reader_tap_word_hint">ضربه روی کلمه برای پرش • لمس طولانی و کشیدن دستگیره‌ها برای انتخاب متن • لمس حاشیه برای پنهان‌سازی</string>
+    <string name="reader_silent_hint">مطالعه متنی • برای انتخاب و گسترش متن، روی کلمه نگه دارید و دستگیره‌ها را بکشید</string>
+    <string name="reader_silent_mode_label">حالت مطالعه متنی</string>
+    <string name="reader_silent_mode_sub">برای همگام‌سازی کلمه‌به‌کلمه، یک فایل صوتی پیوست کنید</string>
+    <string name="reader_attach_audio_action">افزودن صدا</string>
+    <string name="reader_audio_attached_success">صدا کلمه‌به‌کلمه همگام‌سازی شد!</string>
+    <string name="reader_save_passage_title">ذخیره بریده در گنجینه</string>
+    <string name="reader_save_passage_note_hint">یادداشت حاشیه بنویسید…</string>
+    <string name="reader_save_passage_action">ذخیره در گنجینه</string>
+    <string name="reader_bookmark_added">نشانک ذخیره شد</string>
+    <string name="reader_passage_saved">بریده در گنجینه ثبت شد</string>
+    <string name="bookmarks_sheet_empty">هنوز نشانک یا بریده‌ای در این جلد ثبت نشده است. آیکون نشانک را لمس کنید یا روی کلمه‌ای نگه دارید.</string>
+
+    <!-- Mini Player -->
+    <string name="mini_player_playing">در حال پخش روایت</string>
+    <string name="mini_player_paused">متوقف‌شده</string>
+
+    <!-- Word & Text Selection Popover Actions -->
+    <string name="popover_ai_explain">توضیح هوش</string>
+    <string name="popover_copy">کپی</string>
+    <string name="popover_copied">در حافظه کپی شد</string>
+    <string name="popover_highlight">هایلایت</string>
+    <string name="popover_highlighted">بریده در گنجینه هایلایت شد</string>
+    <string name="popover_note">یادداشت</string>
+    <string name="popover_share">اشتراک</string>
+    <string name="popover_jump">پخش از اینجا</string>
+    <string name="popover_clip">برش متن</string>
+    <string name="popover_mark">نشانک</string>
+    <string name="popover_sentence">کل جمله</string>
+    <string name="popover_paragraph">کل بند</string>
+    <string name="popover_words_count">%1$s کلمه</string>
+    <string name="popover_single_word">۱ کلمه</string>
+    <string name="popover_prev_word">+ قبلی</string>
+    <string name="popover_next_word">بعدی +</string>
+    <string name="popover_expand_start_cd">گسترش ابتدای انتخاب به عقب</string>
+    <string name="popover_shrink_start_cd">حذف یک کلمه از ابتدای انتخاب</string>
+    <string name="popover_expand_end_cd">گسترش انتهای انتخاب به جلو</string>
+    <string name="popover_shrink_end_cd">حذف یک کلمه از انتهای انتخاب</string>
+    <string name="popover_copy_ai_cd">کپی توضیح</string>
+    <string name="popover_gemini_explain_badge">توضیح جمینای</string>
+
+    <!-- Active Highlight Customization -->
+    <string name="highlight_section_title">تم هایلایت متن فعال</string>
+    <string name="highlight_style_title">سبک نمایش هایلایت</string>
+    <string name="highlight_preview_before">هر واژه </string>
+    <string name="highlight_preview_active">درخشان</string>
+    <string name="highlight_preview_after"> با ریتم متن می‌تابد.</string>
+    <string name="highlight_theme_sync">هماهنگ</string>
+    <string name="highlight_theme_amber">کهربایی</string>
+    <string name="highlight_theme_cyan">فیروزه‌ای</string>
+    <string name="highlight_theme_rose">رز یاقوتی</string>
+    <string name="highlight_theme_mint">نعنایی</string>
+    <string name="highlight_theme_violet">بنفش</string>
+    <string name="highlight_theme_custom">دلخواه</string>
+    <string name="highlight_custom_title">تنظیم رنگ‌های دلخواه</string>
+    <string name="highlight_custom_subtitle">انتخاب آزاد رنگ هایلایت و رنگ متن</string>
+    <string name="highlight_target_pill">رنگ هایلایت</string>
+    <string name="highlight_target_ink">رنگ متن</string>
+    <string name="highlight_ink_auto">خودکار</string>
+    <string name="highlight_hex_label">کد رنگ (Hex)</string>
+    <string name="highlight_quick_swatches">انتخاب سریع</string>
+    <string name="highlight_hue_cd">انتخاب طیف رنگ هایلایت</string>
+    <string name="highlight_sv_cd">انتخاب غلظت و روشنایی رنگ</string>
+    <string name="highlight_style_pill">حباب شیشه‌ای</string>
+    <string name="highlight_style_marker">ماژیک</string>
+    <string name="highlight_style_underline">خط زیرین</string>
+    <string name="highlight_style_ink">فقط رنگ متن</string>
+
+    <!-- Gemini AI Companion Sheet -->
+    <string name="ai_companion_title">همراه جمینای</string>
+    <string name="ai_companion_subtitle">تحلیل آنی بر اساس متن همین جلد</string>
+    <string name="ai_action_summary">خلاصه‌سازی</string>
+    <string name="ai_action_explain">توضیح بند</string>
+    <string name="ai_action_takeaways">نکات کلیدی</string>
+    <string name="ai_ask_placeholder">هر سؤالی درباره این متن دارید بپرسید…</string>
+    <string name="ai_ask_send">ارسال پرسش</string>
+    <string name="ai_thinking">جمینای در حال خواندن است…</string>
+    <string name="ai_companion_empty_hint">یکی از گزینه‌های بالا را لمس کنید یا پرسش خود را بنویسید تا جمینای مضامین را تحلیل و بندها را روشن کند.</string>
+
+    <!-- Import & Sync Studio Screen -->
+    <string name="import_overline">استودیو همگام‌سازی زنده</string>
+    <string name="import_studio_badge">استودیو جمینای</string>
+    <string name="import_title">ساخت جلد جدید</string>
+    <string name="import_subtitle">فایل‌های PDF و متن را به‌صورت آفلاین وارد کنید، یا با جمینای صدا و متن را کلمه‌به‌کلمه همگام سازید.</string>
+    <string name="import_mode_pdf_text">سند متنی</string>
+    <string name="import_mode_auto">تبدیل صدا</string>
+    <string name="import_mode_align">تطبیق صدا</string>
+    <string name="import_desc_pdf">ساخت کتاب از PDF یا متن به‌صورت آفلاین با قابلیت استخراج متنی اسکن‌ها توسط جمینای.</string>
+    <string name="import_desc_auto">یک فایل صوتی را وارد کنید تا تمام کلمات گفتار با جمینای پیاده‌سازی و همگام شوند.</string>
+    <string name="import_desc_sync">متن کتاب را با فایل صوتی روایت جفت کنید تا کلمه‌به‌کلمه همگام شوند.</string>
+    <string name="import_tag_pdf">آفلاین + OCR</string>
+    <string name="import_tag_auto">صدا ← متن</string>
+    <string name="import_tag_sync">متن + صدا</string>
+    <string name="import_step_source">منبع</string>
+    <string name="import_step_edition">مشخصات</string>
+    <string name="import_step_bind">ساخت</string>
+    <string name="import_default_new_volume">جلد جدید</string>
+    <string name="import_default_author">کدنس</string>
+    <string name="import_default_untitled">بدون عنوان</string>
+    <string name="import_default_edition">نسخه کدنس</string>
+    <string name="import_pick_pdf">انتخاب PDF</string>
+    <string name="import_pick_txt">انتخاب .txt</string>
+    <string name="import_pick_audio">انتخاب فایل صوتی</string>
+    <string name="import_audio_formats">MP3، M4A، WAV، OGG، AAC • تا ۱۹ مگابایت</string>
+    <string name="import_change_audio">جایگزینی</string>
+    <string name="import_book_title_label">عنوان جلد</string>
+    <string name="import_author_label">نویسنده یا گوینده</string>
+    <string name="import_text_label">متن کتاب</string>
+    <string name="import_text_placeholder">متن را اینجا جای‌گذاری کنید یا فایل .pdf / .txt بالا را انتخاب نمایید…</string>
+    <string name="import_pdf_pages">%1$s • %2$s صفحه</string>
+    <string name="import_scanned_pdf_title">فایل PDF اسکن‌شده شناسایی شد</string>
+    <string name="import_scanned_pdf_body">لایه متنی آفلاین در این فایل یافت نشد. با جمینای متن تمام صفحات را با دقت استخراج کنید.</string>
+    <string name="import_scanned_pdf_action">استخراج با جمینای</string>
+    <string name="import_offline_badge">استخراج فوری آفلاین • آماده برای OCR جمینای</string>
+    <string name="import_gemini_badge">قدرت‌گرفته از Firebase AI Logic • بدون نیاز به کلید API</string>
+    <string name="import_gemini_engine_footer">جمینای ۳.۸ فلش • Firebase AI Logic</string>
+    <string name="import_cover_style">طرح جلد</string>
+    <string name="import_pick_cover">تصویر جلد</string>
+    <string name="import_save_text_book">افزودن به قفسه</string>
+    <string name="import_start_transcribe">پیاده‌سازی و همگام‌سازی</string>
+    <string name="import_start_align">تطبیق متن و صدا</string>
+    <string name="import_working">در حال پردازش…</string>
+    <string name="import_status_preparing">بررسی فایل…</string>
+    <string name="import_status_uploading">در حال ارسال به جمینای…</string>
+    <string name="import_status_transcribing">در حال همگام‌سازی زمان کلمات…</string>
+    <string name="import_status_saving">در حال صحافی جلد…</string>
+
+    <!-- Vault / Saved Screen -->
+    <string name="saved_overline">گنجینه مطالعه</string>
+    <string name="saved_title">بریده‌ها و نشانک‌ها</string>
+    <string name="saved_filter_all">همه</string>
+    <string name="saved_filter_passages">بریده‌ها</string>
+    <string name="saved_filter_bookmarks">نشانک‌ها</string>
+    <string name="saved_empty_title">گنجینه شما خالی است</string>
+    <string name="saved_empty_body">هنگام مطالعه روی هر کلمه نگه دارید تا نوار شیشه‌ای برای ثبت بریده، نشانک و توضیح هوش مصنوعی باز شود.</string>
+    <string name="saved_open_shelf">رفتن به قفسه</string>
+    <string name="saved_open_in_reader">پرش به خط</string>
+    <string name="saved_delete">حذف</string>
+
+    <!-- Theme Picker & Lighting Mode -->
+    <string name="theme_picker_title">فضا، تم و زبان</string>
+    <string name="theme_picker_subtitle">پالت رنگی، شدت شیشه مات و زبان دلخواه را برگزینید.</string>
+    <string name="theme_picker_button">تم</string>
+    <string name="appearance_section_title">نورپردازی و غلظت شیشه</string>
+    <string name="appearance_mode_dark">تاریک</string>
+    <string name="appearance_mode_light">روشن</string>
+    <string name="appearance_mode_system">سیستم</string>
+    <string name="appearance_mode_dark_hint">شیشه مات نیمه‌شفاف مناسب برای محیط‌های کم‌نور</string>
+    <string name="appearance_mode_light_hint">شیشه مات غلیظ‌تر برای خوانایی بهتر در نور روز</string>
+    <string name="appearance_mode_system_hint">تنظیم خودکار شفافیت شیشه هماهنگ با نور دستگاه</string>
+    <string name="appearance_toggle_to_light_cd">تغییر به حالت روشن</string>
+    <string name="appearance_toggle_to_dark_cd">تغییر به حالت تاریک</string>
+    <string name="palette_liquid_sunset_name">غروب سیال</string>
+    <string name="palette_liquid_sunset_sub">مرجانی، رز مخملی و کهربایی گرم</string>
+    <string name="palette_aurora_mint_name">شفق نعنایی</string>
+    <string name="palette_aurora_mint_sub">سبز زمردی، مه فیروزه‌ای و نیلی</string>
+    <string name="palette_midnight_ocean_name">اقیانوس نیمه‌شب</string>
+    <string name="palette_midnight_ocean_sub">کبالت درخشان، لاجوردی و بنفش</string>
+    <string name="palette_velvet_orchid_name">ارکیده مخملی</string>
+    <string name="palette_velvet_orchid_sub">بنفش سلطنتی، سرخابی و رزگلد</string>
+    <string name="palette_golden_amber_name">کهربای طلایی</string>
+    <string name="palette_golden_amber_sub">عسلی گرم، مسی و ارغوانی</string>
+
+    <!-- Reading Insights -->
+    <string name="insights_overline">آمار و ریتم مطالعه</string>
+    <string name="insights_title">گزارش مطالعه</string>
+    <string name="insights_summary_action">مشاهده جزئیات</string>
+    <string name="insights_metric_time">زمان مطالعه</string>
+    <string name="insights_metric_words">کلمات خوانده‌شده</string>
+    <string name="insights_metric_speed">سرعت میانگین</string>
+    <string name="insights_wpm_unit">کلمه/دقیقه</string>
+    <string name="insights_wpm_badge">%1$s کلمه/دقیقه</string>
+    <string name="insights_dash_wpm">— کلمه/دقیقه</string>
+    <string name="insights_weekly_title">ریتم مطالعه ۷ روز اخیر</string>
+    <string name="insights_mode_split_title">گوش دادن در برابر مطالعه متنی</string>
+    <string name="insights_mode_voice">همگام با صدا</string>
+    <string name="insights_mode_silent">مطالعه متنی</string>
+    <string name="insights_by_volume_title">به تفکیک کتاب</string>
+    <string name="insights_recent_sessions_title">نشست‌های اخیر</string>
+    <string name="insights_sessions_volumes">%1$s نشست • %2$s جلد</string>
+    <string name="insights_peak_prefix">اوج %1$s</string>
+    <string name="insights_last_7_days">۷ روز گذشته</string>
+    <string name="insights_today">امروز</string>
+    <string name="insights_words_short">%1$s ک</string>
+    <string name="insights_minutes_short">%1$s د</string>
+    <string name="library_weekly_habits_title">عادت مطالعه هفتگی</string>
+    <string name="library_weekly_habits_sub">مدت مطالعه روزانه</string>
+    <string name="insights_session_words_wpm">%1$s کلمه • %2$s ک/د</string>
+    <string name="insights_empty_title">هنوز نشستی ثبت نشده است</string>
+    <string name="insights_empty_body">یک کتاب صوتی یا سند متنی را باز کنید و چند ثانیه مطالعه یا گوش کنید تا زمان، تعداد کلمات و سرعت مطالعه شما ثبت شود.</string>
+    <string name="insights_clear_action">پاک‌سازی آمار</string>
+    <string name="insights_clear_confirm_title">آمار مطالعه پاک شود؟</string>
+    <string name="insights_clear_confirm_body">با این کار تمام نشست‌های ثبت‌شده و تاریخچه سرعت مطالعه پاک می‌شوند. کتاب‌ها و بریده‌های شما دست‌نخورده باقی می‌مانند.</string>
+
+    <!-- Generic -->
+    <string name="cancel">لغو</string>
+    <string name="retry">تلاش مجدد</string>
+    <string name="close">بستن</string>
+    <string name="selected">انتخاب‌شده</string>
+</resources>

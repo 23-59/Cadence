@@ -57,6 +57,7 @@ import com.example.ui.components.FrostedGlassSurface
 import com.example.ui.components.LiquidGradientButtonBox
 import com.example.ui.components.formatDurationMs
 import com.example.ui.theme.LiterataFontFamily
+import com.example.ui.theme.LocalActiveLocale
 import com.example.ui.theme.LocalAppThemeSpec
 import com.example.ui.theme.LocalIsPersianLocale
 import com.example.ui.theme.VazirmatnFontFamily
@@ -288,7 +289,7 @@ private fun VaultGlassQuoteCard(
                             color = themeSpec.secondary.copy(alpha = 0.20f)
                         ) {
                             Text(
-                                text = formatDurationMs(passage.timestampMs),
+                                text = formatDurationMs(passage.timestampMs, LocalActiveLocale.current),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = themeSpec.secondary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)

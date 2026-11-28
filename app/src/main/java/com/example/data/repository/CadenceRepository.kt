@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.R
 import com.example.data.local.BookEntity
 import com.example.data.local.BookSourceType
 import com.example.data.local.CadenceDao
@@ -13,8 +14,13 @@ import com.example.data.local.SavedPassageEntity
 import com.example.data.local.SyncedWordEntity
 import com.example.data.pdf.PdfExtractionResult
 import com.example.data.pdf.PdfTextExtractor
+import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.ui.theme.containsPersianOrArabic
+import com.example.util.LocalizedAppException
+import com.example.util.UiText
+import com.example.util.resolveLocale
+import com.example.util.withAppLocale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -22,6 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.text.NumberFormat
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -126,13 +133,18 @@ class CadenceRepository(
         bookId: Long,
         audioFilePath: String,
         durationMs: Long,
-        words: List<SyncedWordEntity>
+        words: List<SyncedWordEntity>,
+        language: AppLanguage = AppLanguage.SYSTEM
     ) = withContext(Dispatchers.IO) {
+        val localizedContext = context.withAppLocale(language)
+        val locale = language.resolveLocale(context.resources.configuration)
+        val formattedCount = NumberFormat.getIntegerInstance(locale).format(words.size)
+        val localizedSubtitle = localizedContext.getString(R.string.repo_subtitle_attached_audio, formattedCount)
         dao.attachAudioAndReplaceWords(
             bookId = bookId,
             audioFilePath = audioFilePath,
             sourceType = BookSourceType.TEXT_AUDIO_SYNC,
-            subtitle = "Text + Audio Synced • ${words.size} words",
+            subtitle = localizedSubtitle,
             durationMs = durationMs,
             words = words
         )
@@ -204,7 +216,10 @@ class CadenceRepository(
             FileOutputStream(targetFile).use { output ->
                 input.copyTo(output, bufferSize = 32 * 1024)
             }
-        } ?: throw IllegalStateException("Could not open the selected audio file.")
+        } ?: throw LocalizedAppException(
+            UiText.Res(R.string.repo_error_open_audio),
+            "Could not open the selected audio file."
+        )
 
         val durationMs = extractDurationMs(targetFile)
         val normalizedMime = normalizeAudioMime(rawMime, ext)
@@ -225,13 +240,19 @@ class CadenceRepository(
             FileOutputStream(targetFile).use { output ->
                 input.copyTo(output, bufferSize = 16 * 1024)
             }
-        } ?: throw IllegalStateException("Could not read selected cover image.")
+        } ?: throw LocalizedAppException(
+            UiText.Res(R.string.repo_error_read_cover),
+            "Could not read selected cover image."
+        )
         targetFile.absolutePath
     }
 
     suspend fun readTextFileUri(uri: Uri): String = withContext(Dispatchers.IO) {
         context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            ?: throw IllegalStateException("Could not read selected text file.")
+            ?: throw LocalizedAppException(
+                UiText.Res(R.string.repo_error_read_text),
+                "Could not read selected text file."
+            )
     }
 
     private fun queryDisplayName(uri: Uri): String? {

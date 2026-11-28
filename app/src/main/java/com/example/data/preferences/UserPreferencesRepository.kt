@@ -6,11 +6,14 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.cadenceDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "cadence_preferences"
@@ -99,6 +102,39 @@ enum class ReaderHighlightStyle(val storageKey: String) {
     }
 }
 
+enum class GeminiModelOption(
+    val storageKey: String,
+    val modelId: String
+) {
+    HYDROGEN("hydrogen", "gemini-4-hydrogen"),
+    FLASH_LITE("flash_lite", "gemini-3.5-flash-lite");
+
+    companion object {
+        fun fromKey(key: String?): GeminiModelOption =
+            entries.firstOrNull { it.storageKey == key } ?: HYDROGEN
+    }
+}
+
+enum class CadenceHapticMode(val storageKey: String) {
+    WORD_BY_WORD("word_by_word"),
+    PHRASE_BEATS("phrase_beats"),
+    OFF("off");
+
+    companion object {
+        fun fromKey(key: String?): CadenceHapticMode =
+            entries.firstOrNull { it.storageKey == key } ?: WORD_BY_WORD
+    }
+}
+
+data class CustomVoiceProfile(
+    val id: String,
+    val name: String,
+    val enginePackage: String = "",
+    val baseVoiceName: String = "",
+    val pitch: Float = 1.0f,
+    val speedMultiplier: Float = 1.0f
+)
+
 data class UserPreferences(
     val appThemePalette: AppThemePalette = AppThemePalette.LIQUID_SUNSET,
     val appAppearanceMode: AppAppearanceMode = AppAppearanceMode.DARK,
@@ -112,10 +148,23 @@ data class UserPreferences(
     val fontSizeSp: Float = 20f,
     val lineHeightMultiplier: Float = 1.65f,
     val playbackSpeed: Float = 1.0f,
-    val autoScrollEnabled: Boolean = true
+    val autoScrollEnabled: Boolean = true,
+    val cadenceHapticMode: CadenceHapticMode = CadenceHapticMode.WORD_BY_WORD,
+    val insightsFirstTrackedAtMs: Long = 0L,
+    val geminiApiKey: String = "",
+    val geminiModel: GeminiModelOption = GeminiModelOption.HYDROGEN,
+    val ttsEnginePackage: String = "",
+    val ttsVoiceName: String = "",
+    val ttsPitch: Float = 1.0f,
+    val activeCustomVoiceId: String? = null,
+    val customVoices: List<CustomVoiceProfile> = emptyList()
 ) {
+    val activeCustomVoice: CustomVoiceProfile?
+        get() = activeCustomVoiceId?.let { id -> customVoices.firstOrNull { it.id == id } }
+
     companion object {
         const val DEFAULT_CUSTOM_HIGHLIGHT_HEX = "#FFB648"
+        const val INSIGHTS_UNLOCK_DELAY_MS = 24L * 60L * 60L * 1000L
     }
 }
 
@@ -134,10 +183,23 @@ class UserPreferencesRepository(private val context: Context) {
         val LINE_HEIGHT = floatPreferencesKey("line_height_multiplier")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val AUTO_SCROLL = booleanPreferencesKey("auto_scroll_enabled")
+        val CADENCE_HAPTIC_MODE = stringPreferencesKey("cadence_haptic_mode")
         val DEMO_INTRO_SEEDED = booleanPreferencesKey("demo_intro_seeded")
+        val INSIGHTS_FIRST_TRACKED_AT_MS = longPreferencesKey("insights_first_tracked_at_ms")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val GEMINI_MODEL = stringPreferencesKey("gemini_model")
+        val TTS_ENGINE_PACKAGE = stringPreferencesKey("tts_engine_package")
+        val TTS_VOICE_NAME = stringPreferencesKey("tts_voice_name")
+        val TTS_PITCH = floatPreferencesKey("tts_pitch")
+        val ACTIVE_CUSTOM_VOICE_ID = stringPreferencesKey("active_custom_voice_id")
+        val CUSTOM_VOICES_JSON = stringPreferencesKey("custom_voices_json")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.cadenceDataStore.data.map { prefs ->
+        val customVoices = parseCustomVoices(prefs[Keys.CUSTOM_VOICES_JSON])
+        val activeCustomId = prefs[Keys.ACTIVE_CUSTOM_VOICE_ID]?.takeIf { id ->
+            id.isNotBlank() && customVoices.any { it.id == id }
+        }
         UserPreferences(
             appThemePalette = AppThemePalette.fromKey(prefs[Keys.APP_THEME_PALETTE]),
             appAppearanceMode = AppAppearanceMode.fromKey(prefs[Keys.APP_APPEARANCE_MODE]),
@@ -154,8 +216,31 @@ class UserPreferencesRepository(private val context: Context) {
             fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 20f).coerceIn(16f, 28f),
             lineHeightMultiplier = (prefs[Keys.LINE_HEIGHT] ?: 1.65f).coerceIn(1.3f, 2.0f),
             playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
-            autoScrollEnabled = prefs[Keys.AUTO_SCROLL] ?: true
+            autoScrollEnabled = prefs[Keys.AUTO_SCROLL] ?: true,
+            cadenceHapticMode = CadenceHapticMode.fromKey(prefs[Keys.CADENCE_HAPTIC_MODE]),
+            insightsFirstTrackedAtMs = prefs[Keys.INSIGHTS_FIRST_TRACKED_AT_MS] ?: 0L,
+            geminiApiKey = prefs[Keys.GEMINI_API_KEY]?.trim().orEmpty(),
+            geminiModel = GeminiModelOption.fromKey(prefs[Keys.GEMINI_MODEL]),
+            ttsEnginePackage = prefs[Keys.TTS_ENGINE_PACKAGE]?.trim().orEmpty(),
+            ttsVoiceName = prefs[Keys.TTS_VOICE_NAME]?.trim().orEmpty(),
+            ttsPitch = (prefs[Keys.TTS_PITCH] ?: 1.0f).coerceIn(0.6f, 1.6f),
+            activeCustomVoiceId = activeCustomId,
+            customVoices = customVoices
         )
+    }
+
+    suspend fun ensureInsightsTrackingStartRecorded(nowMs: Long = System.currentTimeMillis()): Long {
+        var resolved = 0L
+        context.cadenceDataStore.edit { prefs ->
+            val existing = prefs[Keys.INSIGHTS_FIRST_TRACKED_AT_MS] ?: 0L
+            if (existing > 0L) {
+                resolved = existing
+            } else {
+                prefs[Keys.INSIGHTS_FIRST_TRACKED_AT_MS] = nowMs
+                resolved = nowMs
+            }
+        }
+        return resolved
     }
 
     suspend fun isDemoIntroSeeded(): Boolean =
@@ -232,5 +317,140 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setAutoScrollEnabled(enabled: Boolean) {
         context.cadenceDataStore.edit { it[Keys.AUTO_SCROLL] = enabled }
+    }
+
+    suspend fun setCadenceHapticMode(mode: CadenceHapticMode) {
+        context.cadenceDataStore.edit { it[Keys.CADENCE_HAPTIC_MODE] = mode.storageKey }
+    }
+
+    suspend fun setGeminiApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
+        context.cadenceDataStore.edit {
+            if (cleaned.isEmpty()) {
+                it.remove(Keys.GEMINI_API_KEY)
+            } else {
+                it[Keys.GEMINI_API_KEY] = cleaned
+            }
+        }
+    }
+
+    suspend fun setGeminiModel(model: GeminiModelOption) {
+        context.cadenceDataStore.edit { it[Keys.GEMINI_MODEL] = model.storageKey }
+    }
+
+    suspend fun setTtsEnginePackage(enginePackage: String) {
+        val cleaned = enginePackage.trim()
+        context.cadenceDataStore.edit {
+            val prevEngine = it[Keys.TTS_ENGINE_PACKAGE]?.trim().orEmpty()
+            it[Keys.TTS_ENGINE_PACKAGE] = cleaned
+            if (prevEngine != cleaned) {
+                it.remove(Keys.TTS_VOICE_NAME)
+            }
+            it.remove(Keys.ACTIVE_CUSTOM_VOICE_ID)
+        }
+    }
+
+    suspend fun selectSystemVoice(voiceName: String, enginePackage: String? = null) {
+        context.cadenceDataStore.edit {
+            if (enginePackage != null) {
+                it[Keys.TTS_ENGINE_PACKAGE] = enginePackage.trim()
+            }
+            val cleaned = voiceName.trim()
+            if (cleaned.isEmpty()) {
+                it.remove(Keys.TTS_VOICE_NAME)
+            } else {
+                it[Keys.TTS_VOICE_NAME] = cleaned
+            }
+            it.remove(Keys.ACTIVE_CUSTOM_VOICE_ID)
+        }
+    }
+
+    suspend fun setTtsPitch(pitch: Float) {
+        context.cadenceDataStore.edit { it[Keys.TTS_PITCH] = pitch.coerceIn(0.6f, 1.6f) }
+    }
+
+    suspend fun selectCustomVoice(customVoiceId: String) {
+        context.cadenceDataStore.edit {
+            it[Keys.ACTIVE_CUSTOM_VOICE_ID] = customVoiceId
+        }
+    }
+
+    suspend fun upsertCustomVoice(profile: CustomVoiceProfile, selectAfterSave: Boolean = true) {
+        val cleanedName = profile.name.trim()
+        if (cleanedName.isEmpty()) return
+        val normalized = profile.copy(
+            name = cleanedName,
+            pitch = profile.pitch.coerceIn(0.6f, 1.6f),
+            speedMultiplier = profile.speedMultiplier.coerceIn(0.7f, 1.4f)
+        )
+        context.cadenceDataStore.edit { prefs ->
+            val current = parseCustomVoices(prefs[Keys.CUSTOM_VOICES_JSON]).toMutableList()
+            val idx = current.indexOfFirst { it.id == normalized.id }
+            if (idx >= 0) {
+                current[idx] = normalized
+            } else {
+                current.add(normalized)
+            }
+            prefs[Keys.CUSTOM_VOICES_JSON] = encodeCustomVoices(current)
+            if (selectAfterSave) {
+                prefs[Keys.ACTIVE_CUSTOM_VOICE_ID] = normalized.id
+            }
+        }
+    }
+
+    suspend fun deleteCustomVoice(customVoiceId: String) {
+        context.cadenceDataStore.edit { prefs ->
+            val updated = parseCustomVoices(prefs[Keys.CUSTOM_VOICES_JSON])
+                .filterNot { it.id == customVoiceId }
+            prefs[Keys.CUSTOM_VOICES_JSON] = encodeCustomVoices(updated)
+            if (prefs[Keys.ACTIVE_CUSTOM_VOICE_ID] == customVoiceId) {
+                prefs.remove(Keys.ACTIVE_CUSTOM_VOICE_ID)
+            }
+        }
+    }
+
+    private fun parseCustomVoices(raw: String?): List<CustomVoiceProfile> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").trim()
+                    val name = obj.optString("name").trim()
+                    if (id.isNotEmpty() && name.isNotEmpty()) {
+                        add(
+                            CustomVoiceProfile(
+                                id = id,
+                                name = name,
+                                enginePackage = obj.optString("enginePackage").trim(),
+                                baseVoiceName = obj.optString("baseVoiceName").trim(),
+                                pitch = obj.optDouble("pitch", 1.0).toFloat().coerceIn(0.6f, 1.6f),
+                                speedMultiplier = obj.optDouble("speedMultiplier", 1.0)
+                                    .toFloat()
+                                    .coerceIn(0.7f, 1.4f)
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeCustomVoices(voices: List<CustomVoiceProfile>): String {
+        val array = JSONArray()
+        voices.forEach { voice ->
+            array.put(
+                JSONObject().apply {
+                    put("id", voice.id)
+                    put("name", voice.name)
+                    put("enginePackage", voice.enginePackage)
+                    put("baseVoiceName", voice.baseVoiceName)
+                    put("pitch", voice.pitch.toDouble())
+                    put("speedMultiplier", voice.speedMultiplier.toDouble())
+                }
+            )
+        }
+        return array.toString()
     }
 }

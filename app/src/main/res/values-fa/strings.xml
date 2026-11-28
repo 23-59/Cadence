@@ -43,6 +43,16 @@
     <string name="library_quick_sync_title">همگام‌سازی متن و صدا</string>
     <string name="library_quick_sync_desc">تطبیق دقیق و کلمه‌به‌کلمه متن با صدای گوینده</string>
     <string name="library_gemini_ready">جمینای زنده</string>
+    <string name="library_gemini_setup_desc">ابتدا کلید دسترسی جمینای خود را تنظیم کنید تا توضیح هوشمند، تشخیص متن فایل‌های اسکن‌شده و همگام‌سازی صوتی فعال شوند.</string>
+    <string name="library_gemini_ready_meta">%1$s • %2$s</string>
+    <string name="library_gemini_connect_title">اتصال جمینای</string>
+    <string name="library_gemini_connected_title">جمینای</string>
+    <string name="library_gemini_connect_hint">کلید دسترسی جمینای را برای توضیح هوشمند، تشخیص متن و همگام‌سازی صدا وارد کنید.</string>
+    <string name="library_gemini_key_placeholder">کلید دسترسی جمینای (AIza…) را بچسبانید</string>
+    <string name="library_gemini_model_label">مدل</string>
+    <string name="library_gemini_status_not_set">تنظیم‌نشده</string>
+    <string name="library_gemini_status_ready">آماده</string>
+    <string name="library_gemini_save_short">ذخیره</string>
     <string name="library_delete_book">حذف جلد</string>
     <string name="library_delete_confirm_title">حذف «%1$s»؟</string>
     <string name="library_delete_confirm_body">این جلد، رونوشت همگام‌شده و نشانک‌های ذخیره شده آن از دستگاه شما حذف خواهد شد.</string>
@@ -65,6 +75,11 @@
     <string name="reader_ai_chip">هوش</string>
     <string name="reader_progress_complete">٪%1$s تکمیل‌شده</string>
     <string name="reader_masthead_meta">%1$s • %2$s کلمه</string>
+    <string name="reader_summary_title">خلاصه متن</string>
+    <string name="reader_summary_total_words">تعداد کل کلمات</string>
+    <string name="reader_summary_est_time">زمان تخمینی (%1$s)</string>
+    <string name="reader_summary_time_compact">%1$s با %2$s</string>
+    <string name="reader_summary_speed_cd">سرعت پخش %1$s — برای تنظیم لمس کنید</string>
     <string name="reader_sleep_timer">زمان‌سنج خواب</string>
     <string name="reader_sync_to_voice">همگام‌سازی با صدا</string>
     <string name="reader_skip_back_15">۱۵ ثانیه به عقب</string>
@@ -84,6 +99,11 @@
     <string name="reader_font_size">اندازه قلم</string>
     <string name="reader_line_spacing">فاصله خطوط</string>
     <string name="reader_auto_scroll">پیمایش خودکار با صدا</string>
+    <string name="reader_cadence_haptics">لرزش ریتمیک کلمات</string>
+    <string name="reader_cadence_haptics_sub">حس ریتم خواندن با لرزش ملایم روی هر کلمه</string>
+    <string name="cadence_haptic_word">کلمه به کلمه</string>
+    <string name="cadence_haptic_phrase">جمله و مکث</string>
+    <string name="cadence_haptic_off">خاموش</string>
     <string name="reader_sleep_title">زمان‌سنج خواب</string>
     <string name="sleep_opt_off">خاموش</string>
     <string name="sleep_opt_5m">۵ دقیقه</string>
@@ -116,7 +136,11 @@
     <string name="popover_copy">کپی</string>
     <string name="popover_copied">در حافظه کپی شد</string>
     <string name="popover_highlight">هایلایت</string>
+    <string name="popover_already_highlighted">هایلایت‌شده</string>
+    <string name="popover_remove_highlight">حذف هایلایت</string>
     <string name="popover_highlighted">بریده در گنجینه هایلایت شد</string>
+    <string name="popover_highlight_removed">هایلایت حذف شد</string>
+    <string name="popover_already_highlighted_msg">متن انتخاب‌شده قبلاً هایلایت شده است</string>
     <string name="popover_note">یادداشت</string>
     <string name="popover_share">اشتراک</string>
     <string name="popover_jump">پخش از اینجا</string>
@@ -153,7 +177,7 @@
     <string name="highlight_target_pill">رنگ هایلایت</string>
     <string name="highlight_target_ink">رنگ متن</string>
     <string name="highlight_ink_auto">خودکار</string>
-    <string name="highlight_hex_label">کد رنگ (Hex)</string>
+    <string name="highlight_hex_label">کد رنگ (هگز)</string>
     <string name="highlight_quick_swatches">انتخاب سریع</string>
     <string name="highlight_hue_cd">انتخاب طیف رنگ هایلایت</string>
     <string name="highlight_sv_cd">انتخاب غلظت و روشنایی رنگ</string>
@@ -173,6 +197,43 @@
     <string name="ai_thinking">جمینای در حال خواندن است…</string>
     <string name="ai_companion_empty_hint">یکی از گزینه‌های بالا را لمس کنید یا پرسش خود را بنویسید تا جمینای مضامین را تحلیل و بندها را روشن کند.</string>
 
+    <!-- Manual Gemini API Key & Low-Cost Model Selector -->
+    <string name="ai_settings_overline">موتور مستقیم جمینای</string>
+    <string name="ai_settings_title">کلید دسترسی و مدل جمینای</string>
+    <string name="ai_settings_subtitle">استفاده از کلید شخصی جمینای با مدل‌های اقتصادی</string>
+    <string name="ai_settings_button_cd">تنظیم کلید دسترسی و انتخاب مدل جمینای</string>
+    <string name="ai_api_key_label">کلید دستی جمینای</string>
+    <string name="ai_api_key_placeholder">کلید دسترسی جمینای (AIza…) را وارد کنید</string>
+    <string name="ai_api_key_save">ذخیره کلید</string>
+    <string name="ai_api_key_paste">چسباندن</string>
+    <string name="ai_api_key_paste_cd">چسباندن کلید از حافظه</string>
+    <string name="ai_api_key_clear_action">حذف کلید</string>
+    <string name="ai_api_key_saved_badge">کلید فعال</string>
+    <string name="ai_api_key_missing_badge">نیاز به کلید</string>
+    <string name="ai_api_key_active_masked">کلید فعال: %1$s</string>
+    <string name="ai_api_key_unconfigured_hint">هنوز کلید شخصی ثبت نشده است</string>
+    <string name="ai_api_key_saved_toast">کلید دسترسی جمینای ذخیره شد</string>
+    <string name="ai_api_key_cleared_toast">کلید دسترسی جمینای پاک شد</string>
+    <string name="ai_api_key_clear_cd">پاک کردن کلید</string>
+    <string name="ai_api_key_show_cd">نمایش کلید</string>
+    <string name="ai_api_key_hide_cd">پنهان کردن کلید</string>
+    <string name="ai_api_key_configure_cta">تنظیم کلید دسترسی و مدل</string>
+    <string name="ai_test_connection">تست اتصال</string>
+    <string name="ai_testing_connection">در حال بررسی…</string>
+    <string name="ai_test_connection_success">تأیید شد • %1$s (%2$s میلی‌ثانیه) — آماده ذخیره</string>
+    <string name="ai_test_connection_enter_key">ابتدا یک کلید دسترسی وارد کنید تا اتصال بررسی شود.</string>
+    <string name="ai_api_key_missing_error">برای اجرای این بخش، کلید دستی جمینای خود را در تنظیمات هوش مصنوعی وارد کنید.</string>
+    <string name="ai_api_key_footer_note">کلید فقط روی دستگاه شما ذخیره می‌شود و درخواست‌ها مستقیماً به جمینای ارسال می‌گردند.</string>
+    <string name="ai_model_section_title">مدل اقتصادی جمینای</string>
+    <string name="ai_model_hydrogen_name">جمینای ۴ هیدروژن</string>
+    <string name="ai_model_hydrogen_short">هیدروژن</string>
+    <string name="ai_model_hydrogen_tier">متعادل</string>
+    <string name="ai_model_hydrogen_desc">مدل اقتصادی نسل ۴ جمینای برای خلاصه‌سازی، تشخیص متن و همگام‌سازی</string>
+    <string name="ai_model_flash_lite_name">جمینای ۳.۵ فلش‌لایت</string>
+    <string name="ai_model_flash_lite_short">فلش لایت</string>
+    <string name="ai_model_flash_lite_tier">فوق‌سریع</string>
+    <string name="ai_model_flash_lite_desc">مدل سبک، فوق‌سریع و کم‌هزینه برای پاسخ‌های آنی</string>
+
     <!-- Import & Sync Studio Screen -->
     <string name="import_overline">استودیو همگام‌سازی زنده</string>
     <string name="import_studio_badge">استودیو جمینای</string>
@@ -184,7 +245,7 @@
     <string name="import_desc_pdf">ساخت کتاب از PDF یا متن به‌صورت آفلاین با قابلیت استخراج متنی اسکن‌ها توسط جمینای.</string>
     <string name="import_desc_auto">یک فایل صوتی را وارد کنید تا تمام کلمات گفتار با جمینای پیاده‌سازی و همگام شوند.</string>
     <string name="import_desc_sync">متن کتاب را با فایل صوتی روایت جفت کنید تا کلمه‌به‌کلمه همگام شوند.</string>
-    <string name="import_tag_pdf">آفلاین + OCR</string>
+    <string name="import_tag_pdf">آفلاین + تشخیص متن</string>
     <string name="import_tag_auto">صدا ← متن</string>
     <string name="import_tag_sync">متن + صدا</string>
     <string name="import_step_source">منبع</string>
@@ -207,9 +268,9 @@
     <string name="import_scanned_pdf_title">فایل PDF اسکن‌شده شناسایی شد</string>
     <string name="import_scanned_pdf_body">لایه متنی آفلاین در این فایل یافت نشد. با جمینای متن تمام صفحات را با دقت استخراج کنید.</string>
     <string name="import_scanned_pdf_action">استخراج با جمینای</string>
-    <string name="import_offline_badge">استخراج فوری آفلاین • آماده برای OCR جمینای</string>
-    <string name="import_gemini_badge">قدرت‌گرفته از Firebase AI Logic • بدون نیاز به کلید API</string>
-    <string name="import_gemini_engine_footer">جمینای ۳.۸ فلش • Firebase AI Logic</string>
+    <string name="import_offline_badge">استخراج فوری آفلاین • آماده برای تشخیص متن جمینای</string>
+    <string name="import_gemini_badge">کلید دستی جمینای • مدل‌های اقتصادی</string>
+    <string name="import_gemini_engine_footer">%1$s • کلید دستی</string>
     <string name="import_cover_style">طرح جلد</string>
     <string name="import_pick_cover">تصویر جلد</string>
     <string name="import_save_text_book">افزودن به قفسه</string>
@@ -234,8 +295,8 @@
     <string name="saved_delete">حذف</string>
 
     <!-- Theme Picker & Lighting Mode -->
-    <string name="theme_picker_title">فضا، تم و زبان</string>
-    <string name="theme_picker_subtitle">پالت رنگی، شدت شیشه مات و زبان دلخواه را برگزینید.</string>
+    <string name="theme_picker_title">فضا و تم</string>
+    <string name="theme_picker_subtitle">طیف رنگی، نورپردازی شیشه مات و زبان دلخواه را برگزینید.</string>
     <string name="theme_picker_button">تم</string>
     <string name="appearance_section_title">نورپردازی و غلظت شیشه</string>
     <string name="appearance_mode_dark">تاریک</string>
@@ -287,6 +348,155 @@
     <string name="insights_clear_action">پاک‌سازی آمار</string>
     <string name="insights_clear_confirm_title">آمار مطالعه پاک شود؟</string>
     <string name="insights_clear_confirm_body">با این کار تمام نشست‌های ثبت‌شده و تاریخچه سرعت مطالعه پاک می‌شوند. کتاب‌ها و بریده‌های شما دست‌نخورده باقی می‌مانند.</string>
+    <string name="insights_locked_badge">قفل ۲۴ ساعته</string>
+    <string name="insights_locked_title">گزارش مطالعه پس از ۲۴ ساعت فعال می‌شود</string>
+    <string name="insights_locked_body">زمان مطالعه، کلمات و سرعت خواندن شما به‌طور خودکار در پس‌زمینه ثبت می‌شود. تحلیل‌های کامل و نمودار عادت هفتگی پس از گذشت ۲۴ ساعت در دسترس قرار می‌گیرند.</string>
+    <string name="insights_unlocks_in">قابل دسترسی تا %1$s دیگر</string>
+    <string name="insights_locked_library_hint">در حال جمع‌آوری داده‌های پایه • قابل دسترسی پس از ۲۴ ساعت</string>
+
+    <!-- گفتار مصنوعی و صداها -->
+    <string name="speech_menu_title">تبدیل متن به گفتار و صداها</string>
+    <string name="speech_menu_sub">انتخاب موتور گفتار، صدای سیستم یا ساخت صدای سفارشی</string>
+    <string name="speech_button_label">صداها</string>
+    <string name="speech_listen_action">خوانش صوتی</string>
+    <string name="speech_pause_action">توقف خوانش</string>
+    <string name="speech_source_section_title">منبع پخش</string>
+    <string name="speech_source_recorded">فایل صوتی</string>
+    <string name="speech_source_synthesis">گفتار مصنوعی</string>
+    <string name="speech_engines_title">موتور گفتار</string>
+    <string name="speech_engine_system_default">پیش‌فرض سیستم</string>
+    <string name="speech_refresh_cd">به‌روزرسانی موتورها و صداهای گفتار</string>
+    <string name="speech_no_engines">موتور تبدیل متن به گفتار روی دستگاه یافت نشد.</string>
+    <string name="speech_custom_voices_title">صداهای سفارشی</string>
+    <string name="speech_add_custom_voice">افزودن صدا</string>
+    <string name="speech_edit_custom_voice">ویرایش صدا</string>
+    <string name="speech_custom_name_label">نام صدا</string>
+    <string name="speech_custom_name_placeholder">مثلاً راوی آرام</string>
+    <string name="speech_custom_base_voice">صدای پایه سیستم</string>
+    <string name="speech_pitch_label">زیر و بمی صدا</string>
+    <string name="speech_pace_label">ریتم نسبی</string>
+    <string name="speech_preview_button">پیش‌شنو</string>
+    <string name="speech_stop_preview_button">توقف</string>
+    <string name="speech_save_voice_button">ذخیره صدا</string>
+    <string name="speech_delete_voice_cd">حذف صدای سفارشی</string>
+    <string name="speech_edit_voice_cd">ویرایش صدای سفارشی</string>
+    <string name="speech_custom_empty">پروفایل‌های صدای سفارشی با زیر و بمی و سرعت دلخواه بسازید.</string>
+    <string name="speech_system_voices_title">صداهای سیستم</string>
+    <string name="speech_system_default_voice">صدای پیش‌فرض سیستم</string>
+    <string name="speech_system_default_voice_sub">هماهنگ‌سازی خودکار با زبان دستگاه</string>
+    <string name="speech_search_voices_placeholder">جستجوی نام صدا یا زبان…</string>
+    <string name="speech_voice_offline">آفلاین</string>
+    <string name="speech_voice_network">آنلاین</string>
+    <string name="speech_preview_sample">آهنگ هر واژه را همگام با صدای انتخابی شما با وضوح می‌خواند.</string>
+    <string name="speech_active_custom_badge">سفارشی</string>
+    <string name="speech_appearance_row_title">تبدیل متن به گفتار و صداها</string>
+    <string name="speech_appearance_row_sub">موتور گفتار، صداهای سیستم و پروفایل‌های سفارشی</string>
+    <string name="popover_read_from_here">خوانش از اینجا</string>
+    <string name="reader_speech_mode_badge">گفتار</string>
+    <string name="reader_voices_cd">باز کردن منوی گفتار مصنوعی و صداها</string>
+    <string name="speech_persian_unavailable_title">گفتار برای فارسی در دسترس نیست</string>
+    <string name="speech_persian_unavailable_default_msg">تبدیل متن به گفتار برای متون فارسی در دسترس نیست.</string>
+    <string name="speech_persian_unavailable_body">تولید صدا و تبدیل متن به گفتار برای متون فارسی در دسترس نیست.</string>
+
+    <!-- پالت‌های جلد -->
+    <string name="cover_palette_coral_dusk">غروب مرجانی</string>
+    <string name="cover_palette_velvet_rose">رز مخملی</string>
+    <string name="cover_palette_liquid_amber">کهربای سیال</string>
+    <string name="cover_palette_twilight_orchid">ارکیده گرگ‌ومیش</string>
+    <string name="cover_palette_peach_horizon">افق هلویی</string>
+    <string name="cover_palette_aurora_lagoon">مرداب شفق</string>
+
+    <!-- بومی‌سازی نمایش کتاب و خوانشگر -->
+    <string name="book_cover_art_cd">طرح جلد %1$s</string>
+    <string name="reader_appearance_glyph">اب</string>
+    <string name="reader_font_size_pt">%1$s امتیاز</string>
+    <string name="popover_share_template">«%1$s»\n— %2$s (%3$s)</string>
+    <string name="sleep_timer_finished_notice">زمان‌سنج خواب به پایان رسید — پخش متوقف شد</string>
+    <string name="reader_snackbar_bookmark_saved">نشانک ذخیره شد</string>
+    <string name="reader_snackbar_voiceover_synced">صدای راوی کلمه‌به‌کلمه همگام‌سازی شد!</string>
+
+    <!-- خطاها و عناوین هوش مصنوعی و جمینای -->
+    <string name="ai_companion_heading_summary">خلاصه اجرایی</string>
+    <string name="ai_companion_heading_explain">تحلیل و شرح بخش</string>
+    <string name="ai_companion_heading_takeaways">نکات کلیدی</string>
+    <string name="ai_companion_heading_answer">پاسخ</string>
+    <string name="ai_api_key_required_for_test">ابتدا یک کلید دسترسی وارد کنید تا اتصال آزمایش شود.</string>
+    <string name="gemini_connection_test_failed">آزمایش اتصال ناموفق بود.</string>
+    <string name="gemini_error_test_timeout">زمان آزمایش اتصال پس از ۱۵ ثانیه به پایان رسید. شبکه خود را بررسی کرده و دوباره تلاش کنید.</string>
+    <string name="gemini_error_network">خطای شبکه هنگام ارتباط با سرویس جمینای.</string>
+    <string name="gemini_error_test_failed">تأیید کلید دسترسی جمینای ناموفق بود.</string>
+    <string name="gemini_error_audio_unreadable">خواندن فایل صوتی انتخاب‌شده ممکن نیست.</string>
+    <string name="gemini_error_audio_too_large">حجم فایل صوتی از سقف ۱۹ مگابایت بیشتر است. لطفاً فایل کوتاه‌تر یا فشرده‌تری انتخاب کنید.</string>
+    <string name="gemini_error_transcription_timeout">زمان پیاده‌سازی جمینای پس از ۶۰ ثانیه به پایان رسید. فایل صوتی کوتاه‌تری را امتحان کنید.</string>
+    <string name="gemini_error_transcription_failed">پیاده‌سازی صدا با جمینای ناموفق بود.</string>
+    <string name="gemini_error_pdf_unreadable">خواندن فایل پی‌دی‌اف انتخاب‌شده ممکن نیست.</string>
+    <string name="gemini_error_pdf_too_large">حجم فایل پی‌دی‌اف از سقف ۱۹ مگابایت برای بازشناسی جمینای بیشتر است.</string>
+    <string name="gemini_error_pdf_no_text">متن خوانایی از این فایل پی‌دی‌اف استخراج نشد.</string>
+    <string name="gemini_error_pdf_ocr_timeout">زمان استخراج متن پی‌دی‌اف پس از ۶۰ ثانیه به پایان رسید. لطفاً فایل کوچک‌تری را امتحان کنید.</string>
+    <string name="gemini_error_pdf_ocr_failed">جمینای نتوانست متن این پی‌دی‌اف را استخراج کند.</string>
+    <string name="gemini_error_empty_stream">جمینای پاسخ جریانی خالی برگرداند.</string>
+    <string name="gemini_error_empty_response">جمینای پاسخ خالی برگرداند.</string>
+    <string name="gemini_error_invalid_api_key">کلید دسترسی جمینای نامعتبر است. کلید خود را در تنظیمات هوش مصنوعی بررسی کنید.</string>
+    <string name="gemini_error_unauthorized">کلید دسترسی جمینای رد شد یا دسترسی لازم را ندارد. تنظیمات هوش مصنوعی را بررسی کنید.</string>
+    <string name="gemini_error_rate_limited">محدودیت نرخ استفاده جمینای برای این کلید پر شده است. مدل دیگری را امتحان کنید یا کمی بعد دوباره تلاش کنید.</string>
+    <string name="gemini_error_http">خطای سرویس جمینای (کد %1$s).</string>
+    <string name="gemini_error_missing_paragraphs">ساختار خروجی پیاده‌سازی فاقد بخش پاراگراف‌ها است.</string>
+    <string name="gemini_error_no_spoken_words">کلمه گفتاری مشخصی در این فایل صوتی تشخیص داده نشد.</string>
+
+    <!-- خطاهای صفحه مطالعه -->
+    <string name="reader_error_no_readable_text">متن خوانایی در این کتاب موجود نیست.</string>
+    <string name="reader_error_no_text_in_volume">هنوز متنی در این کتاب ثبت نشده است.</string>
+    <string name="reader_error_empty_explanation">جمینای توضیحی برنگرداند.</string>
+    <string name="reader_error_explanation_timeout">زمان دریافت توضیح پس از ۶۰ ثانیه به پایان رسید.</string>
+    <string name="reader_error_explain_failed">جمینای نتوانست این بخش را توضیح دهد.</string>
+    <string name="reader_error_attach_audio_failed">همگام‌سازی صدا با متن ناموفق بود.</string>
+    <string name="reader_error_attach_audio_timeout">زمان همگام‌سازی صدا پس از ۶۰ ثانیه به پایان رسید. لطفاً فایل کوتاه‌تری را امتحان کنید.</string>
+    <string name="reader_error_attach_audio_generic">همگام‌سازی صدا ناموفق بود. لطفاً دوباره تلاش کنید.</string>
+    <string name="reader_error_ai_empty_response">جمینای پاسخ خالی برگرداند.</string>
+    <string name="reader_error_ai_timeout">زمان پاسخ جمینای پس از ۶۰ ثانیه به پایان رسید. لطفاً دوباره تلاش کنید.</string>
+    <string name="reader_error_ai_failed">درخواست جمینای ناموفق بود.</string>
+
+    <!-- اطلاعات پیش‌فرض و خطاهای افزودن و مخزن -->
+    <string name="import_default_untitled_volume">کتاب بدون عنوان</string>
+    <string name="import_default_pdf_author">نسخه پی‌دی‌اف</string>
+    <string name="import_default_manuscript_author">دست‌نوشته شخصی</string>
+    <string name="import_default_audio_author">روایت استودیویی</string>
+    <string name="import_subtitle_pdf">PDF • %1$s صفحه • %2$s کلمه</string>
+    <string name="import_subtitle_manuscript">نسخه متنی • %1$s کلمه</string>
+    <string name="import_subtitle_gemini_transcribed">پیاده‌سازی جمینای • %1$s کلمه</string>
+    <string name="import_subtitle_voice_synced">صدا همگام‌سازی شده • %1$s کلمه</string>
+    <string name="repo_subtitle_attached_audio">متن و صدا همگام‌سازی شد • %1$s کلمه</string>
+    <string name="import_error_pdf_read">خواندن فایل پی‌دی‌اف انتخاب‌شده ناموفق بود.</string>
+    <string name="import_error_pdf_empty_select">یک فایل PDF یا متنی انتخاب کنید یا متن خود را برای ذخیره وارد نمایید.</string>
+    <string name="import_error_pdf_ocr_timeout">زمان استخراج پی‌دی‌اف پس از ۶۰ ثانیه به پایان رسید. لطفاً دوباره تلاش کنید.</string>
+    <string name="import_error_pdf_ocr_failed">استخراج متن پی‌دی‌اف ناموفق بود. لطفاً دوباره تلاش کنید.</string>
+    <string name="import_error_audio_load">بارگذاری فایل صوتی انتخاب‌شده ناموفق بود.</string>
+    <string name="import_error_text_read">خواندن فایل متنی انتخاب‌شده ممکن نیست.</string>
+    <string name="import_error_no_readable_words">هیچ واژه خوانایی در متن واردشده یافت نشد.</string>
+    <string name="import_error_save_failed">ذخیره کتاب در قفسه ناموفق بود.</string>
+    <string name="import_error_select_audio_first">لطفاً ابتدا یک فایل صوتی انتخاب کنید.</string>
+    <string name="import_error_missing_text_for_sync">لطفاً یک فایل PDF یا متنی وارد کنید یا متن را برای همگام‌سازی با صدا بچسبانید.</string>
+    <string name="import_error_transcription_failed">پیاده‌سازی فایل صوتی ناموفق بود.</string>
+    <string name="import_error_transcription_timeout">زمان پیاده‌سازی پس از ۶۰ ثانیه به پایان رسید. فایل کوتاه‌تری را امتحان کنید.</string>
+    <string name="import_error_transcription_generic">پیاده‌سازی ناموفق بود. لطفاً دوباره تلاش کنید.</string>
+    <string name="pdf_error_open">باز کردن فایل پی‌دی‌اف انتخاب‌شده ممکن نیست.</string>
+    <string name="pdf_error_encrypted">این فایل پی‌دی‌اف دارای رمز عبور است و قابل خواندن نیست.</string>
+    <string name="repo_error_open_audio">باز کردن فایل صوتی انتخاب‌شده ممکن نیست.</string>
+    <string name="repo_error_read_cover">خواندن تصویر جلد انتخاب‌شده ممکن نیست.</string>
+    <string name="repo_error_read_text">خواندن فایل متنی انتخاب‌شده ممکن نیست.</string>
+
+    <!-- موتور گفتار و پخش صوت -->
+    <string name="speech_voice_quality_hd">عالی</string>
+    <string name="speech_voice_quality_high">کیفیت بالا</string>
+    <string name="speech_voice_display_with_quality">%1$s (%2$s)</string>
+    <string name="speech_error_engine_start_failed">موتور تبدیل متن به گفتار آغاز به کار نکرد.</string>
+    <string name="speech_error_unavailable">تبدیل متن به گفتار در این دستگاه در دسترس نیست.</string>
+    <string name="speech_error_init_failed">راه‌اندازی موتور تبدیل متن به گفتار ممکن نیست.</string>
+    <string name="speech_error_start_failed">شروع خوانش متن به گفتار ناموفق بود.</string>
+    <string name="speech_error_playback">خطا در پخش گفتار مصنوعی.</string>
+    <string name="speech_preview_fallback">پیش‌شنو تبدیل متن به گفتار در کدنس.</string>
+    <string name="error_audio_play_failed">پخش فایل صوتی ممکن نیست: %1$s</string>
+    <string name="error_audio_unsupported_format">فرمت پشتیبانی‌نشده</string>
 
     <!-- Generic -->
     <string name="cancel">لغو</string>

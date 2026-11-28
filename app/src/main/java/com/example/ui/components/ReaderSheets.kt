@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -45,14 +46,18 @@ import androidx.compose.material.icons.rounded.FormatColorText
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.FormatUnderlined
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HighlightOff
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShortText
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -87,6 +92,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -100,6 +106,8 @@ import com.example.data.local.SavedPassageEntity
 import com.example.data.preferences.AppAppearanceMode
 import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.AppThemePalette
+import com.example.data.preferences.CadenceHapticMode
+import com.example.data.preferences.GeminiModelOption
 import com.example.data.preferences.ReaderFontStyle
 import com.example.data.preferences.ReaderHighlightStyle
 import com.example.data.preferences.ReaderHighlightTheme
@@ -118,6 +126,7 @@ import com.example.ui.theme.appThemeSpecFor
 import com.example.ui.theme.highlightThemeSwatchColors
 import com.example.ui.theme.parseHexColorOrNull
 import com.example.ui.theme.readerVisualColorsFor
+import com.example.util.asString
 import com.example.viewmodel.AiCompanionAction
 import com.example.viewmodel.AiCompanionState
 import com.example.viewmodel.SleepTimerOption
@@ -137,11 +146,15 @@ fun FloatingWordPopoverCard(
     totalWords: Int,
     hasAudio: Boolean,
     isDarkSurface: Boolean,
+    isSelectionAlreadyHighlighted: Boolean = false,
+    hasHighlightedInSelection: Boolean = false,
     hazeState: HazeState? = null,
     onJumpHere: () -> Unit,
+    onReadAloudFromHere: () -> Unit = {},
     onExplainWithAi: () -> Unit,
     onCopy: () -> Unit,
     onQuickHighlight: () -> Unit,
+    onRemoveHighlight: () -> Unit = {},
     onClipWithNote: () -> Unit,
     onShare: () -> Unit,
     onBookmark: () -> Unit,
@@ -152,6 +165,7 @@ fun FloatingWordPopoverCard(
     onShrinkEnd: () -> Unit,
     onExpandEnd: () -> Unit,
     onCopyAiExplanation: (String) -> Unit,
+    onOpenAiSettings: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -210,7 +224,7 @@ fun FloatingWordPopoverCard(
 
                 if (hasAudio && popover.startTimestampMs > 0L) {
                     Text(
-                        text = formatDurationMs(popover.startTimestampMs),
+                        text = formatDurationMs(popover.startTimestampMs, activeLocale),
                         style = MaterialTheme.typography.labelSmall,
                         color = surfaceSpec.secondary
                     )
@@ -349,10 +363,14 @@ fun FloatingWordPopoverCard(
                     modifier = Modifier.weight(1f)
                 )
                 PopoverActionPill(
-                    label = stringResource(R.string.popover_highlight),
-                    icon = Icons.Rounded.BorderColor,
-                    tint = surfaceSpec.primary,
+                    label = stringResource(
+                        if (isSelectionAlreadyHighlighted) R.string.popover_already_highlighted
+                        else R.string.popover_highlight
+                    ),
+                    icon = if (isSelectionAlreadyHighlighted) Icons.Rounded.Check else Icons.Rounded.BorderColor,
+                    tint = if (isSelectionAlreadyHighlighted) surfaceSpec.textSecondary.copy(alpha = 0.65f) else surfaceSpec.primary,
                     surfaceSpec = surfaceSpec,
+                    enabled = !isSelectionAlreadyHighlighted,
                     onClick = onQuickHighlight,
                     testTag = "popover_action_highlight",
                     modifier = Modifier.weight(1f)
@@ -380,7 +398,7 @@ fun FloatingWordPopoverCard(
                 }
             }
 
-            // Secondary Utility Strip (Add Note, Share, Bookmark if audio)
+            // Secondary Utility Strip (Remove Highlight if highlighted, Add Note, Share, Bookmark if audio)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -388,6 +406,16 @@ fun FloatingWordPopoverCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (hasHighlightedInSelection) {
+                    SecondaryPopoverChip(
+                        label = stringResource(R.string.popover_remove_highlight),
+                        icon = Icons.Rounded.HighlightOff,
+                        tint = MaterialTheme.colorScheme.error,
+                        surfaceSpec = surfaceSpec,
+                        onClick = onRemoveHighlight,
+                        testTag = "popover_action_remove_highlight"
+                    )
+                }
                 SecondaryPopoverChip(
                     label = stringResource(R.string.popover_note),
                     icon = Icons.Rounded.EditNote,
@@ -412,6 +440,15 @@ fun FloatingWordPopoverCard(
                         surfaceSpec = surfaceSpec,
                         onClick = onBookmark,
                         testTag = "popover_action_mark"
+                    )
+                } else {
+                    SecondaryPopoverChip(
+                        label = stringResource(R.string.popover_read_from_here),
+                        icon = Icons.Rounded.RecordVoiceOver,
+                        tint = surfaceSpec.secondary,
+                        surfaceSpec = surfaceSpec,
+                        onClick = onReadAloudFromHere,
+                        testTag = "popover_action_read_aloud"
                     )
                 }
             }
@@ -509,27 +546,46 @@ fun FloatingWordPopoverCard(
                     }
 
                     is WordExplainState.Error -> {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.errorContainer)
                                 .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = ex.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = ex.message.asString(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (ex.isMissingApiKey) {
+                                TextButton(
+                                    onClick = onOpenAiSettings,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.testTag("popover_configure_api_key_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Key,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(R.string.ai_api_key_configure_cta))
+                                }
+                            }
                         }
                     }
                 }
@@ -689,15 +745,22 @@ private fun PopoverActionPill(
     surfaceSpec: AppThemeSpec,
     onClick: () -> Unit,
     testTag: String,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(16.dp))
-            .background(surfaceSpec.innerSurface)
-            .border(1.dp, surfaceSpec.innerBorder, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .background(
+                if (enabled) surfaceSpec.innerSurface else surfaceSpec.innerSurface.copy(alpha = 0.55f)
+            )
+            .border(
+                width = 1.dp,
+                color = if (enabled) surfaceSpec.innerBorder else surfaceSpec.innerBorder.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 9.dp, horizontal = 4.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -712,7 +775,7 @@ private fun PopoverActionPill(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = surfaceSpec.textPrimary,
+            color = if (enabled) surfaceSpec.textPrimary else surfaceSpec.textSecondary.copy(alpha = 0.65f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -724,6 +787,9 @@ private fun PopoverActionPill(
 fun GeminiCompanionSheet(
     bookTitle: String,
     state: AiCompanionState,
+    geminiApiKeySet: Boolean = false,
+    currentModel: GeminiModelOption = GeminiModelOption.HYDROGEN,
+    onOpenAiSettings: () -> Unit = {},
     onDismiss: () -> Unit,
     onRunAction: (AiCompanionAction, String) -> Unit
 ) {
@@ -733,7 +799,7 @@ fun GeminiCompanionSheet(
     var lastAction by remember { mutableStateOf(AiCompanionAction.SUMMARY) }
     var lastQuestion by remember { mutableStateOf("") }
 
-    ModalBottomSheet(
+    CadenceModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = themeSpec.sheetBg,
@@ -782,6 +848,38 @@ fun GeminiCompanionSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                FrostedGlassSurface(
+                    shape = CircleShape,
+                    style = FrostedGlassDefaults.pill(
+                        accentBorderTint = if (geminiApiKeySet) themeSpec.secondary else MaterialTheme.colorScheme.error
+                    ),
+                    useLocalHaze = false,
+                    onClick = onOpenAiSettings,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("ai_companion_settings_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Key,
+                            contentDescription = stringResource(R.string.ai_settings_button_cd),
+                            tint = if (geminiApiKeySet) themeSpec.secondary else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = currentModel.localizedShortName(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -869,7 +967,7 @@ fun GeminiCompanionSheet(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "${state.heading} — ${stringResource(R.string.ai_thinking)}",
+                                text = "${state.heading.asString()} — ${stringResource(R.string.ai_thinking)}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -894,7 +992,7 @@ fun GeminiCompanionSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = state.heading.uppercase(),
+                                text = state.heading.asString().uppercase(LocalActiveLocale.current),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = themeSpec.tertiary
                             )
@@ -924,7 +1022,7 @@ fun GeminiCompanionSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = state.heading.uppercase(),
+                                text = state.heading.asString().uppercase(LocalActiveLocale.current),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = themeSpec.secondary
                             )
@@ -961,23 +1059,43 @@ fun GeminiCompanionSheet(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = state.message,
+                                    text = state.message.asString(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            TextButton(
-                                onClick = { onRunAction(lastAction, lastQuestion) },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.retry))
+                                if (state.isMissingApiKey) {
+                                    TextButton(
+                                        onClick = onOpenAiSettings,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        modifier = Modifier.testTag("ai_companion_configure_key_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Key,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(R.string.ai_api_key_configure_cta))
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { onRunAction(lastAction, lastQuestion) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(R.string.retry))
+                                }
                             }
                         }
                     }
@@ -1042,7 +1160,7 @@ fun PlaybackSpeedSheet(
 ) {
     val themeSpec = LocalAppThemeSpec.current
     val presets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
-    ModalBottomSheet(
+    CadenceModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = themeSpec.sheetBg,
         contentColor = MaterialTheme.colorScheme.onSurface
@@ -1082,7 +1200,7 @@ fun PlaybackSpeedSheet(
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = formatPlaybackSpeed(currentSpeed),
+                        text = formatPlaybackSpeed(currentSpeed, LocalActiveLocale.current),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White
                     )
@@ -1102,6 +1220,7 @@ fun PlaybackSpeedSheet(
                 modifier = Modifier.testTag("speed_slider")
             )
 
+            val activeLocale = LocalActiveLocale.current
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1117,7 +1236,7 @@ fun PlaybackSpeedSheet(
                                 selected = selected,
                                 onClick = { onSelectSpeed(speed) },
                                 shape = CircleShape,
-                                label = { Text(formatPlaybackSpeed(speed)) },
+                                label = { Text(formatPlaybackSpeed(speed, activeLocale)) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = themeSpec.primary,
                                     selectedLabelColor = Color.White,
@@ -1342,12 +1461,15 @@ fun AppearanceSheet(
     onFontSizeChange: (Float) -> Unit,
     onLineHeightChange: (Float) -> Unit,
     onAutoScrollChange: (Boolean) -> Unit,
+    onSelectCadenceHapticMode: (CadenceHapticMode) -> Unit,
+    activeVoiceLabel: String = "",
+    onOpenSpeechSettings: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val activeSpec = LocalAppThemeSpec.current
     val isDarkGlobal = LocalIsDarkTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    CadenceModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = activeSpec.sheetBg,
@@ -1463,7 +1585,7 @@ fun AppearanceSheet(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Aa",
+                            text = stringResource(R.string.reader_appearance_glyph),
                             style = MaterialTheme.typography.titleLarge,
                             color = palette.second
                         )
@@ -1533,8 +1655,12 @@ fun AppearanceSheet(
                         text = stringResource(R.string.reader_font_size),
                         style = MaterialTheme.typography.labelLarge
                     )
+                    val activeLocale = LocalActiveLocale.current
                     Text(
-                        text = "${preferences.fontSizeSp.toInt()} pt",
+                        text = stringResource(
+                            R.string.reader_font_size_pt,
+                            formatLocalizedNumber(preferences.fontSizeSp.toInt(), activeLocale)
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = activeSpec.secondary
                     )
@@ -1561,7 +1687,10 @@ fun AppearanceSheet(
                         style = MaterialTheme.typography.labelLarge
                     )
                     Text(
-                        text = String.format("%.2fx", preferences.lineHeightMultiplier),
+                        text = formatLineSpacing(
+                            preferences.lineHeightMultiplier,
+                            LocalActiveLocale.current
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = activeSpec.secondary
                     )
@@ -1592,6 +1721,147 @@ fun AppearanceSheet(
                     onCheckedChange = onAutoScrollChange,
                     modifier = Modifier.testTag("auto_scroll_switch")
                 )
+            }
+
+            CadenceHapticsSelectorSection(
+                currentMode = preferences.cadenceHapticMode,
+                themeSpec = activeSpec,
+                onSelectMode = onSelectCadenceHapticMode
+            )
+
+            FrostedGlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                style = FrostedGlassDefaults.card(accentBorderTint = activeSpec.secondary.copy(alpha = 0.45f)),
+                useLocalHaze = false,
+                onClick = onOpenSpeechSettings,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("appearance_speech_voice_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = activeSpec.secondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.speech_appearance_row_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = activeVoiceLabel.ifBlank {
+                                stringResource(R.string.speech_appearance_row_sub)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CadenceHapticsSelectorSection(
+    currentMode: CadenceHapticMode,
+    themeSpec: AppThemeSpec,
+    onSelectMode: (CadenceHapticMode) -> Unit
+) {
+    val view = LocalView.current
+    val options = listOf(
+        CadenceHapticMode.WORD_BY_WORD to R.string.cadence_haptic_word,
+        CadenceHapticMode.PHRASE_BEATS to R.string.cadence_haptic_phrase,
+        CadenceHapticMode.OFF to R.string.cadence_haptic_off
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Vibration,
+                contentDescription = null,
+                tint = if (currentMode != CadenceHapticMode.OFF) themeSpec.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.reader_cadence_haptics),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.reader_cadence_haptics_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { (mode, labelRes) ->
+                val selected = currentMode == mode
+                FrostedGlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    style = FrostedGlassDefaults.card(
+                        accentBorderTint = if (selected) themeSpec.primary else null
+                    ),
+                    useLocalHaze = false,
+                    onClick = {
+                        onSelectMode(mode)
+                        when (mode) {
+                            CadenceHapticMode.WORD_BY_WORD -> CadenceHaptics.performSubtleWordTick(view)
+                            CadenceHapticMode.PHRASE_BEATS -> CadenceHaptics.performAccentTick(view)
+                            CadenceHapticMode.OFF -> Unit
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("cadence_haptic_${mode.storageKey}")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) themeSpec.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }
@@ -2015,7 +2285,7 @@ fun SleepTimerSheet(
     onDismiss: () -> Unit
 ) {
     val activeSpec = LocalAppThemeSpec.current
-    ModalBottomSheet(
+    CadenceModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = activeSpec.sheetBg,
         contentColor = MaterialTheme.colorScheme.onSurface
@@ -2044,7 +2314,10 @@ fun SleepTimerSheet(
                 )
                 if (sleepTimer.isActive && sleepTimer.remainingSeconds > 0) {
                     Text(
-                        text = formatSecondsCountdown(sleepTimer.remainingSeconds),
+                        text = formatSecondsCountdown(
+                            sleepTimer.remainingSeconds,
+                            LocalActiveLocale.current
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         color = activeSpec.primary
                     )
@@ -2103,7 +2376,7 @@ fun BookmarksSheet(
     onDismiss: () -> Unit
 ) {
     val activeSpec = LocalAppThemeSpec.current
-    ModalBottomSheet(
+    CadenceModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = activeSpec.sheetBg,
         contentColor = MaterialTheme.colorScheme.onSurface
@@ -2175,7 +2448,7 @@ fun BookmarksSheet(
                                     }
                                     if (item.timestampMs > 0L) {
                                         Text(
-                                            text = formatDurationMs(item.timestampMs),
+                                            text = formatDurationMs(item.timestampMs, LocalActiveLocale.current),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = activeSpec.primary
                                         )
@@ -2206,7 +2479,7 @@ fun SavePassageSheet(
 ) {
     val activeSpec = LocalAppThemeSpec.current
     var note by remember { mutableStateOf("") }
-    ModalBottomSheet(
+    CadenceModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = activeSpec.sheetBg,
         contentColor = MaterialTheme.colorScheme.onSurface
@@ -2289,7 +2562,7 @@ fun ThemePaletteSheet(
     val activeSpec = LocalAppThemeSpec.current
     val isDark = LocalIsDarkTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    CadenceModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = activeSpec.sheetBg,

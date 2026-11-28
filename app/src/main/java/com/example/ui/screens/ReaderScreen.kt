@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +17,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
@@ -25,12 +28,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -51,10 +57,15 @@ import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +75,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -72,11 +84,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,7 +98,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -94,6 +112,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -108,15 +127,20 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.preferences.CadenceHapticMode
 import com.example.data.preferences.ReaderFontStyle
 import com.example.network.TranscriptionStage
 import com.example.ui.components.AppearanceSheet
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.BookmarksSheet
+import com.example.ui.components.CadenceHaptics
 import com.example.ui.components.FloatingWordPopoverCard
+import com.example.ui.components.CadenceAlertDialog
 import com.example.ui.components.FrostedGlassDefaults
 import com.example.ui.components.FrostedGlassSurface
+import com.example.ui.components.GeminiAiSettingsSheet
 import com.example.ui.components.GeminiCompanionSheet
 import com.example.ui.components.LiquidGradientButtonBox
 import com.example.ui.components.LiquidMeshBackdrop
@@ -127,12 +151,16 @@ import com.example.ui.components.ReactiveWaveformVisualizer
 import com.example.ui.components.SavePassageSheet
 import com.example.ui.components.SelectionDragHandle
 import com.example.ui.components.SleepTimerSheet
+import com.example.ui.components.SpeechVoiceSheet
 import com.example.ui.components.SyncedParagraphText
+import com.example.ui.components.estimateReadingDurationMs
 import com.example.ui.components.formatDurationMs
+import com.example.ui.components.formatInsightDuration
 import com.example.ui.components.formatLocalizedNumber
 import com.example.ui.components.formatPlaybackSpeed
 import com.example.ui.components.formatSecondsCountdown
 import com.example.ui.components.formatWordCount
+import com.example.ui.components.localizedDisplayName
 import com.example.ui.theme.FrauncesFontFamily
 import com.example.ui.theme.JakartaFontFamily
 import com.example.ui.theme.LiterataFontFamily
@@ -144,13 +172,16 @@ import com.example.ui.theme.VazirmatnFontFamily
 import com.example.ui.theme.containsPersianOrArabic
 import com.example.ui.theme.parseHexColor
 import com.example.ui.theme.readerVisualColorsFor
+import com.example.util.asString
 import com.example.viewmodel.AttachAudioState
 import com.example.viewmodel.ReaderUiState
 import com.example.viewmodel.ReaderViewModel
 import com.example.viewmodel.SleepTimerState
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -174,34 +205,95 @@ fun ReaderScreen(
     )
     val book = uiState.book
     val playback = uiState.playback
+    val isVoiceActive = playback.hasActiveVoiceOrAudio
+    val ttsCatalogState by viewModel.ttsCatalogState.collectAsStateWithLifecycle()
+    val isSpeakingPreview by viewModel.isSpeakingPreview.collectAsStateWithLifecycle()
+    val showPersianTtsAlert by viewModel.persianTtsUnavailablePrompt.collectAsStateWithLifecycle()
+
+    val isPersianBookText = remember(book?.id, uiState.words.size) {
+        containsPersianOrArabic(book?.title.orEmpty()) ||
+            uiState.words.take(500).any { containsPersianOrArabic(it.text) }
+    }
+    val isPersianTtsUnavailable = isPersianBookText &&
+        ttsCatalogState.isReady &&
+        !ttsCatalogState.isPersianSupported
+
+    val activeLocale = LocalActiveLocale.current
+    val defaultVoiceLabel = stringResource(R.string.speech_engine_system_default)
+    val matchedSystemVoiceLabel = ttsCatalogState.voices
+        .firstOrNull { it.name == prefs.ttsVoiceName }
+        ?.localizedDisplayName(activeLocale)
+    val activeVoiceLabel = remember(
+        prefs.activeCustomVoice,
+        matchedSystemVoiceLabel,
+        defaultVoiceLabel
+    ) {
+        prefs.activeCustomVoice?.name
+            ?: matchedSystemVoiceLabel
+            ?: defaultVoiceLabel
+    }
 
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
 
     val copiedMessage = stringResource(R.string.popover_copied)
     val highlightedMessage = stringResource(R.string.popover_highlighted)
+    val alreadyHighlightedMessage = stringResource(R.string.popover_already_highlighted_msg)
+    val highlightRemovedMessage = stringResource(R.string.popover_highlight_removed)
 
     BackHandler(enabled = uiState.wordPopover != null) {
         viewModel.dismissWordPopover()
     }
 
     // Full-bleed auto-hiding frosted chrome state
-    var chromeVisible by remember { mutableStateOf(true) }
+    var chromeVisible by remember(book?.id) { mutableStateOf(!(playback.isPlaying && isVoiceActive)) }
+    var wasVoicePlaying by remember(book?.id) { mutableStateOf(playback.isPlaying && isVoiceActive) }
     var previousFirstVisibleItem by remember { mutableIntStateOf(0) }
     var previousScrollOffset by remember { mutableIntStateOf(0) }
 
+    LaunchedEffect(playback.isPlaying, isVoiceActive) {
+        val isNowPlaying = playback.isPlaying && isVoiceActive
+        if (isNowPlaying && !wasVoicePlaying) {
+            chromeVisible = false
+        }
+        wasVoicePlaying = isNowPlaying
+    }
+
+    LaunchedEffect(book?.id, isPersianBookText) {
+        if (book != null && isPersianBookText && !ttsCatalogState.isReady) {
+            viewModel.refreshTtsCatalog()
+        }
+    }
+
+    LaunchedEffect(showPersianTtsAlert) {
+        if (showPersianTtsAlert) {
+            chromeVisible = true
+        }
+    }
+
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showAppearanceSheet by remember { mutableStateOf(false) }
+    var showSpeechVoiceSheet by remember { mutableStateOf(false) }
     var showSleepSheet by remember { mutableStateOf(false) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
     var showAiCompanionSheet by remember { mutableStateOf(false) }
-    var pendingPassagePair by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var showAiSettingsSheet by remember { mutableStateOf(false) }
+    var pendingPassageTriple by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
 
-    var autoScrollPausedByUser by remember { mutableStateOf(false) }
+    var autoScrollPausedByUser by remember(book?.id) { mutableStateOf(false) }
+    var isProgrammaticAutoScrolling by remember { mutableStateOf(false) }
+    var activeAutoScrollJob by remember { mutableStateOf<Job?>(null) }
+
+    val selectionRegistry = remember { ParagraphSelectionRegistry() }
+    var listContainerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val density = LocalDensity.current
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
 
     val audioAttachPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -210,9 +302,112 @@ fun ReaderScreen(
     var hasRestoredInitialScroll by remember(book?.id) { mutableStateOf(false) }
     var userHasScrolledAfterRestore by remember(book?.id) { mutableStateOf(false) }
 
-    LaunchedEffect(uiState.snackbarMessage) {
-        uiState.snackbarMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
+    val latestHasRestored by rememberUpdatedState(hasRestoredInitialScroll)
+    val latestCanPauseAutoScroll by rememberUpdatedState(
+        playback.isPlaying && isVoiceActive && prefs.autoScrollEnabled
+    )
+    val latestChromeVisible by rememberUpdatedState(chromeVisible)
+    val latestStatusBarTopPx by rememberUpdatedState(statusBarTopPx)
+    val latestNavBarBottomPx by rememberUpdatedState(navBarBottomPx)
+
+    val userScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && abs(available.y) > 0.5f) {
+                    if (latestHasRestored) {
+                        userHasScrolledAfterRestore = true
+                    }
+                    if (latestCanPauseAutoScroll) {
+                        autoScrollPausedByUser = true
+                        activeAutoScrollJob?.cancel()
+                        isProgrammaticAutoScrolling = false
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    suspend fun scrollToActiveWord(
+        targetParagraphIdx: Int,
+        targetWordIdx: Int,
+        forceCenter: Boolean = false
+    ) {
+        if (targetParagraphIdx < 0) return
+        val viewportHeight = (listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset)
+            .takeIf { it > 0 }?.toFloat() ?: return
+        val coords = listContainerCoords
+        val containerTopWindow = if (coords != null && coords.isAttached) {
+            coords.localToWindow(Offset.Zero).y
+        } else 0f
+        val containerHeight = if (coords != null && coords.isAttached) {
+            coords.size.height.toFloat()
+        } else viewportHeight
+
+        val chromeOpen = latestChromeVisible
+        val topSafeInsetPx = with(density) { (if (chromeOpen) 104.dp else 44.dp).toPx() } + latestStatusBarTopPx
+        val bottomSafeInsetPx = with(density) { (if (chromeOpen) 246.dp else 36.dp).toPx() } + latestNavBarBottomPx
+        val safeTopWindow = containerTopWindow + topSafeInsetPx
+        val safeBottomWindow = (containerTopWindow + containerHeight - bottomSafeInsetPx)
+            .coerceAtLeast(safeTopWindow + with(density) { 120.dp.toPx() })
+        val safeHeight = (safeBottomWindow - safeTopWindow).coerceAtLeast(1f)
+        val targetCenterY = safeTopWindow + safeHeight * 0.34f
+        val minDriftPx = with(density) { 18.dp.toPx() }
+
+        val wordBounds = selectionRegistry.findWordVerticalBoundsInWindow(targetParagraphIdx, targetWordIdx)
+        if (wordBounds != null) {
+            val (wordTopY, wordBottomY) = wordBounds
+            val wordCenterY = (wordTopY + wordBottomY) * 0.5f
+            val outOfComfortBand = wordTopY < safeTopWindow + safeHeight * 0.06f ||
+                wordBottomY > safeTopWindow + safeHeight * 0.68f
+            if (forceCenter || outOfComfortBand) {
+                val delta = wordCenterY - targetCenterY
+                val canScrollInDirection = (delta > 0f && listState.canScrollForward) ||
+                    (delta < 0f && listState.canScrollBackward)
+                if (canScrollInDirection && abs(delta) > minDriftPx) {
+                    isProgrammaticAutoScrolling = true
+                    try {
+                        listState.animateScrollBy(
+                            value = delta,
+                            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                        )
+                    } finally {
+                        isProgrammaticAutoScrolling = false
+                    }
+                }
+            }
+        } else {
+            val itemIndex = targetParagraphIdx + 1
+            isProgrammaticAutoScrolling = true
+            try {
+                listState.animateScrollToItem(
+                    index = itemIndex,
+                    scrollOffset = -(topSafeInsetPx + safeHeight * 0.14f).toInt()
+                )
+                delay(36L)
+                val refinedBounds = selectionRegistry.findWordVerticalBoundsInWindow(targetParagraphIdx, targetWordIdx)
+                if (refinedBounds != null) {
+                    val wordCenterY = (refinedBounds.first + refinedBounds.second) * 0.5f
+                    val delta = wordCenterY - targetCenterY
+                    val canScrollInDirection = (delta > 0f && listState.canScrollForward) ||
+                        (delta < 0f && listState.canScrollBackward)
+                    if (canScrollInDirection && abs(delta) > minDriftPx) {
+                        listState.animateScrollBy(
+                            value = delta,
+                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                        )
+                    }
+                }
+            } finally {
+                isProgrammaticAutoScrolling = false
+            }
+        }
+    }
+
+    val resolvedSnackbar = uiState.snackbarMessage?.asString()
+    LaunchedEffect(uiState.snackbarMessage, resolvedSnackbar) {
+        if (uiState.snackbarMessage != null && !resolvedSnackbar.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(resolvedSnackbar)
             viewModel.consumeSnackbar()
         }
     }
@@ -226,7 +421,8 @@ fun ReaderScreen(
                     resumeWord in it.startWordIndex..it.endWordIndex
                 }
                 if (pIdx >= 0) {
-                    listState.scrollToItem(index = pIdx + 1, scrollOffset = -48)
+                    val initialTopOffset = -(with(density) { 104.dp.toPx() }).toInt()
+                    listState.scrollToItem(index = pIdx + 1, scrollOffset = initialTopOffset)
                 }
             }
             previousFirstVisibleItem = listState.firstVisibleItemIndex
@@ -265,23 +461,16 @@ fun ReaderScreen(
     }
 
     LaunchedEffect(scrollPosition, listState.isScrollInProgress, hasRestoredInitialScroll) {
-        if (listState.isScrollInProgress) {
+        if (listState.isScrollInProgress && !isProgrammaticAutoScrolling) {
             if (hasRestoredInitialScroll) {
                 userHasScrolledAfterRestore = true
-            }
-            if (playback.isPlaying && playback.hasAudio) {
-                autoScrollPausedByUser = true
             }
             val (currIdx, currOff) = scrollPosition
             val scrollingDown = currIdx > previousFirstVisibleItem ||
                 (currIdx == previousFirstVisibleItem && currOff > previousScrollOffset + 18)
-            val scrollingUp = currIdx < previousFirstVisibleItem ||
-                (currIdx == previousFirstVisibleItem && currOff < previousScrollOffset - 18)
 
             if (scrollingDown && currIdx >= 1 && uiState.wordPopover == null) {
                 chromeVisible = false
-            } else if (scrollingUp || currIdx == 0) {
-                chromeVisible = true
             }
             previousFirstVisibleItem = currIdx
             previousScrollOffset = currOff
@@ -289,7 +478,7 @@ fun ReaderScreen(
 
         if (hasRestoredInitialScroll &&
             userHasScrolledAfterRestore &&
-            !playback.hasAudio &&
+            !isVoiceActive &&
             uiState.paragraphs.isNotEmpty()
         ) {
             val (currIdx, currOff) = scrollPosition
@@ -322,26 +511,108 @@ fun ReaderScreen(
         }
     }
 
-    LaunchedEffect(activeParagraphIdx, playback.isPlaying, prefs.autoScrollEnabled, autoScrollPausedByUser) {
-        if (playback.hasAudio &&
-            playback.isPlaying &&
-            prefs.autoScrollEnabled &&
-            !autoScrollPausedByUser &&
-            activeParagraphIdx >= 0
-        ) {
-            val itemIndex = activeParagraphIdx + 1
-            val visibleItems = listState.layoutInfo.visibleItemsInfo
-            val targetVisible = visibleItems.firstOrNull { it.index == itemIndex }
-            val viewportHeight = listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset
-            val needsScroll = targetVisible == null ||
-                targetVisible.offset < (viewportHeight * 0.16f) ||
-                targetVisible.offset > (viewportHeight * 0.56f)
-            if (needsScroll) {
-                listState.animateScrollToItem(
-                    index = itemIndex,
-                    scrollOffset = -(viewportHeight * 0.24f).toInt()
+    val latestActiveWordIndex by rememberUpdatedState(playback.activeWordIndex)
+    val latestActiveParagraphIdx by rememberUpdatedState(activeParagraphIdx)
+    val latestIsVoiceActive by rememberUpdatedState(isVoiceActive)
+    val latestIsPlaying by rememberUpdatedState(playback.isPlaying)
+    val latestAutoScrollEnabled by rememberUpdatedState(prefs.autoScrollEnabled)
+    val latestAutoScrollPaused by rememberUpdatedState(autoScrollPausedByUser)
+    val latestPopoverNull by rememberUpdatedState(uiState.wordPopover == null)
+
+    // Smooth word- and paragraph-synced auto-scroll following voice and current spoken text
+    LaunchedEffect(book?.id) {
+        snapshotFlow {
+            Triple(
+                latestActiveWordIndex,
+                latestActiveParagraphIdx,
+                Triple(
+                    latestIsVoiceActive && latestHasRestored && latestAutoScrollEnabled && !latestAutoScrollPaused && latestPopoverNull,
+                    latestIsPlaying,
+                    latestChromeVisible
                 )
+            )
+        }
+            .conflate()
+            .collect { (wordIdx, paraIdx, flags) ->
+                val (canFollow, playing, _) = flags
+                if (!canFollow || paraIdx < 0) return@collect
+                val isItemVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == paraIdx + 1 }
+                if (!playing && isItemVisible) return@collect
+                if (activeAutoScrollJob?.isActive == true) {
+                    activeAutoScrollJob?.join()
+                }
+                if (latestAutoScrollPaused || !latestAutoScrollEnabled || !latestPopoverNull) {
+                    return@collect
+                }
+                val job = coroutineScope.launch {
+                    scrollToActiveWord(
+                        targetParagraphIdx = paraIdx,
+                        targetWordIdx = wordIdx,
+                        forceCenter = false
+                    )
+                }
+                activeAutoScrollJob = job
+                job.join()
             }
+    }
+
+    var lastHapticWordIndex by remember(book?.id) { mutableIntStateOf(-1) }
+    var lastHapticWallMs by remember(book?.id) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(
+        playback.activeWordIndex,
+        playback.isPlaying,
+        isVoiceActive,
+        prefs.cadenceHapticMode
+    ) {
+        if (!isVoiceActive || !playback.isPlaying || prefs.cadenceHapticMode == CadenceHapticMode.OFF) {
+            lastHapticWordIndex = -1
+            return@LaunchedEffect
+        }
+        val currentIdx = playback.activeWordIndex
+        if (uiState.wordPopover != null) {
+            lastHapticWordIndex = currentIdx
+            return@LaunchedEffect
+        }
+        val prevIdx = lastHapticWordIndex
+        if (prevIdx < 0) {
+            lastHapticWordIndex = currentIdx
+            val currentWord = uiState.words.getOrNull(currentIdx)
+            if (currentWord != null) {
+                val now = System.currentTimeMillis()
+                if (CadenceHaptics.performWordCadenceTick(
+                        view = view,
+                        wordText = currentWord.text,
+                        isParagraphStart = false,
+                        mode = prefs.cadenceHapticMode
+                    )
+                ) {
+                    lastHapticWallMs = now
+                }
+            }
+            return@LaunchedEffect
+        }
+        if (currentIdx == prevIdx) return@LaunchedEffect
+
+        lastHapticWordIndex = currentIdx
+        // Skip noisy burst during scrubber/skip jumps (> 3 words); cadence fires on natural steps
+        if (abs(currentIdx - prevIdx) > 3) return@LaunchedEffect
+
+        val now = System.currentTimeMillis()
+        val minInterval = CadenceHaptics.minCadenceIntervalMs(playback.playbackSpeed)
+        if (now - lastHapticWallMs < minInterval) return@LaunchedEffect
+
+        val currentWord = uiState.words.getOrNull(currentIdx) ?: return@LaunchedEffect
+        val prevWord = uiState.words.getOrNull(prevIdx)
+        val isParagraphStart = prevWord != null && currentWord.paragraphIndex != prevWord.paragraphIndex
+        if (CadenceHaptics.performWordCadenceTick(
+                view = view,
+                wordText = currentWord.text,
+                isParagraphStart = isParagraphStart,
+                mode = prefs.cadenceHapticMode
+            )
+        ) {
+            lastHapticWallMs = now
         }
     }
 
@@ -371,7 +642,7 @@ fun ReaderScreen(
     // Dynamic Cover-Synced Mesh Orbs blended with active user theme palette
     val coverPrimary = book?.let { parseHexColor(it.accentColorHex, themeSpec.meshOrb1) } ?: themeSpec.meshOrb1
     val coverSecondary = book?.let { parseHexColor(it.secondaryColorHex, themeSpec.meshOrb4) } ?: themeSpec.meshOrb4
-    val progressFraction = if (playback.hasAudio && playback.durationMs > 0L) {
+    val progressFraction = if (isVoiceActive && playback.durationMs > 0L) {
         (playback.currentPositionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
     } else if (book != null && book.wordCount > 1) {
         (playback.activeWordIndex.toFloat() / (book.wordCount - 1).toFloat()).coerceIn(0f, 1f)
@@ -379,32 +650,7 @@ fun ReaderScreen(
         (listState.firstVisibleItemIndex.toFloat() / uiState.paragraphs.size.coerceAtLeast(1)).coerceIn(0f, 1f)
     } else 0f
 
-    val savedHighlightRanges = remember(uiState.bookmarks, uiState.words) {
-        if (uiState.bookmarks.isEmpty() || uiState.words.isEmpty()) {
-            emptyList()
-        } else {
-            uiState.bookmarks
-                .filter { !it.isBookmarkOnly && it.excerptText.isNotBlank() }
-                .mapNotNull { passage ->
-                    val tokens = passage.excerptText.trim()
-                        .split(Regex("\\s+"))
-                        .filter { it.isNotEmpty() }
-                    if (tokens.isEmpty()) return@mapNotNull null
-                    val anchorIdx = passage.wordIndex.coerceIn(0, uiState.words.lastIndex)
-                    val firstToken = tokens.first()
-                    val matchedStart = if (uiState.words.getOrNull(anchorIdx)?.text == firstToken) {
-                        anchorIdx
-                    } else {
-                        val searchLow = (anchorIdx - 30).coerceAtLeast(0)
-                        val searchHigh = (anchorIdx + 10).coerceAtMost(uiState.words.lastIndex)
-                        (searchLow..searchHigh).lastOrNull { idx ->
-                            uiState.words[idx].text == firstToken
-                        } ?: anchorIdx
-                    }
-                    matchedStart..(matchedStart + tokens.size - 1).coerceAtMost(uiState.words.lastIndex)
-                }
-        }
-    }
+    val savedHighlightRanges = uiState.savedHighlightRanges
 
     // Dual-layer Haze states for Reader:
     // 1. readerBackdropHazeState: cover-synced mesh orbs behind masthead pills
@@ -412,12 +658,9 @@ fun ReaderScreen(
     val readerBackdropHazeState = remember { HazeState() }
     val readerOverlayHazeState = remember { HazeState() }
 
-    val selectionRegistry = remember { ParagraphSelectionRegistry() }
     var activeDragHandle by remember { mutableStateOf<SelectionDragHandle?>(null) }
     var dragPivotWordIndex by remember { mutableIntStateOf(0) }
     var activeDragWindowOffset by remember { mutableStateOf<Offset?>(null) }
-    var listContainerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val density = LocalDensity.current
     val currentPopover by rememberUpdatedState(uiState.wordPopover)
 
     LaunchedEffect(uiState.wordPopover == null) {
@@ -576,7 +819,8 @@ fun ReaderScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 680.dp),
+                        .widthIn(max = 680.dp)
+                        .nestedScroll(userScrollConnection),
                     contentPadding = PaddingValues(
                         start = 24.dp,
                         end = 24.dp,
@@ -589,13 +833,17 @@ fun ReaderScreen(
                         ReaderGlassMasthead(
                             title = book.title,
                             author = book.author,
-                            wordCount = book.wordCount,
-                            hasAudio = playback.hasAudio,
+                            wordCount = if (book.wordCount > 0) book.wordCount else uiState.words.size,
+                            audioDurationMs = if (playback.durationMs > 0L) playback.durationMs else book.durationMs,
+                            hasAudio = isVoiceActive,
+                            playbackSpeed = playback.playbackSpeed,
+                            chromeVisible = chromeVisible,
                             coverDrawableName = book.coverDrawableName,
                             customCoverPath = book.customCoverPath,
                             accentColorHex = book.accentColorHex,
                             secondaryColorHex = book.secondaryColorHex,
-                            colors = readerColors
+                            colors = readerColors,
+                            onOpenSpeed = { showSpeedSheet = true }
                         )
                     }
 
@@ -607,7 +855,7 @@ fun ReaderScreen(
                             paragraphIndex = paragraph.paragraphIndex,
                             words = paragraph.words,
                             activeWordIndex = playback.activeWordIndex,
-                            highlightActiveWord = playback.hasAudio,
+                            highlightActiveWord = isVoiceActive,
                             selectedRange = uiState.wordPopover?.selectedRange,
                             activeDragHandle = activeDragHandle,
                             savedHighlightRanges = savedHighlightRanges,
@@ -618,11 +866,16 @@ fun ReaderScreen(
                                 if (uiState.wordPopover != null) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     viewModel.extendSelectionToWord(tappedWord)
-                                } else if (playback.hasAudio) {
+                                } else if (!chromeVisible) {
+                                    chromeVisible = true
+                                } else if (isVoiceActive) {
+                                    if (prefs.cadenceHapticMode != CadenceHapticMode.OFF) {
+                                        CadenceHaptics.performSubtleWordTick(view)
+                                    }
                                     autoScrollPausedByUser = false
                                     viewModel.seekToWord(tappedWord.wordIndex)
                                 } else {
-                                    chromeVisible = !chromeVisible
+                                    chromeVisible = false
                                 }
                             },
                             onWordLongPress = { pressedWord ->
@@ -643,16 +896,15 @@ fun ReaderScreen(
         }
 
         if (!uiState.isLoading && book != null) {
-            // Whisper-thin always-on top reading progress hairline (tap to reveal chrome if hidden)
-            Box(
+            // Auto-hiding top reading progress hairline
+            AnimatedVisibility(
+                visible = chromeVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { chromeVisible = true }
             ) {
                 LinearProgressIndicator(
                     progress = { progressFraction },
@@ -708,15 +960,34 @@ fun ReaderScreen(
                     .padding(horizontal = 14.dp, vertical = 14.dp)
             ) {
                 uiState.wordPopover?.let { popover ->
+                    val isAlreadyHighlighted = remember(popover.selectedRange, savedHighlightRanges) {
+                        savedHighlightRanges.isNotEmpty() &&
+                            popover.selectedRange.all { idx -> savedHighlightRanges.any { idx in it } }
+                    }
+                    val hasHighlightedInSelection = remember(popover.selectedRange, savedHighlightRanges) {
+                        savedHighlightRanges.any { range ->
+                            popover.selectedRange.first <= range.last && popover.selectedRange.last >= range.first
+                        }
+                    }
                     FloatingWordPopoverCard(
                         popover = popover,
                         totalWords = uiState.words.size,
-                        hasAudio = playback.hasAudio,
+                        hasAudio = isVoiceActive,
                         isDarkSurface = readerColors.isDark,
+                        isSelectionAlreadyHighlighted = isAlreadyHighlighted,
+                        hasHighlightedInSelection = hasHighlightedInSelection,
                         hazeState = readerOverlayHazeState,
                         onJumpHere = {
                             autoScrollPausedByUser = false
                             viewModel.seekToWord(popover.startWordIndex)
+                            viewModel.dismissWordPopover()
+                        },
+                        onReadAloudFromHere = {
+                            autoScrollPausedByUser = false
+                            if (!isPersianTtsUnavailable) {
+                                chromeVisible = false
+                            }
+                            viewModel.startSpeechPlayback(popover.startWordIndex)
                             viewModel.dismissWordPopover()
                         },
                         onExplainWithAi = viewModel::explainPopoverWordWithGemini,
@@ -729,18 +1000,38 @@ fun ReaderScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.saveHighlightedPassage(
                                 wordIndex = popover.startWordIndex,
+                                endWordIndex = popover.endWordIndex,
                                 excerptText = popover.selectedText,
                                 note = "",
-                                snackbarLabel = highlightedMessage
+                                snackbarLabel = highlightedMessage,
+                                alreadyHighlightedLabel = alreadyHighlightedMessage
+                            )
+                            viewModel.dismissWordPopover()
+                        },
+                        onRemoveHighlight = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.removeHighlightInRange(
+                                startWordIndex = popover.startWordIndex,
+                                endWordIndex = popover.endWordIndex,
+                                removedLabel = highlightRemovedMessage
                             )
                             viewModel.dismissWordPopover()
                         },
                         onClipWithNote = {
-                            pendingPassagePair = popover.startWordIndex to popover.selectedText
+                            pendingPassageTriple = Triple(
+                                popover.startWordIndex,
+                                popover.endWordIndex,
+                                popover.selectedText
+                            )
                             viewModel.dismissWordPopover()
                         },
                         onShare = {
-                            val shareText = "“${popover.selectedText}”\n— ${book.title} (${book.author})"
+                            val shareText = context.getString(
+                                R.string.popover_share_template,
+                                popover.selectedText,
+                                book.title,
+                                book.author
+                            )
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, shareText)
@@ -780,15 +1071,20 @@ fun ReaderScreen(
                             clipboardManager.setText(AnnotatedString(explanation))
                             viewModel.showSnackbar(copiedMessage)
                         },
+                        onOpenAiSettings = {
+                            viewModel.dismissWordPopover()
+                            showAiSettingsSheet = true
+                        },
                         onDismiss = viewModel::dismissWordPopover,
                         modifier = Modifier.widthIn(max = 540.dp)
                     )
                 }
             }
 
-            // 4. Floating "Sync to Voice" pill when user scrolls away during playback
+            // 4. Floating "Sync to Voice" pill when user scrolls away during playback (shown with UI chrome)
             AnimatedVisibility(
-                visible = playback.hasAudio &&
+                visible = chromeVisible &&
+                    isVoiceActive &&
                     autoScrollPausedByUser &&
                     activeParagraphIdx >= 0 &&
                     uiState.wordPopover == null,
@@ -797,14 +1093,19 @@ fun ReaderScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = if (chromeVisible) 244.dp else 26.dp)
+                    .padding(bottom = 244.dp)
             ) {
                 LiquidGradientButtonBox(
                     onClick = {
                         autoScrollPausedByUser = false
                         if (activeParagraphIdx >= 0) {
-                            coroutineScope.launch {
-                                listState.animateScrollToItem(activeParagraphIdx + 1)
+                            activeAutoScrollJob?.cancel()
+                            activeAutoScrollJob = coroutineScope.launch {
+                                scrollToActiveWord(
+                                    targetParagraphIdx = activeParagraphIdx,
+                                    targetWordIdx = playback.activeWordIndex,
+                                    forceCenter = true
+                                )
                             }
                         }
                     },
@@ -847,29 +1148,45 @@ fun ReaderScreen(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (playback.hasAudio) {
+                    if (isVoiceActive) {
                         FrostedWaveformPlayerDeck(
                             bookSeed = abs(book.title.hashCode()),
                             currentMs = playback.currentPositionMs,
                             durationMs = playback.durationMs,
                             isPlaying = playback.isPlaying,
+                            isSpeechMode = playback.isSpeechMode,
+                            activeVoiceLabel = activeVoiceLabel,
                             playbackSpeed = playback.playbackSpeed,
                             sleepTimer = uiState.sleepTimer,
                             bookmarkCount = uiState.bookmarks.size,
                             colors = readerColors,
                             hazeState = readerOverlayHazeState,
-                            onSeekMs = viewModel::seekToPositionMs,
-                            onSkipBack = viewModel::skipBack15s,
+                            onSeekMs = { ms ->
+                                autoScrollPausedByUser = false
+                                viewModel.seekToPositionMs(ms)
+                            },
+                            onSkipBack = {
+                                autoScrollPausedByUser = false
+                                viewModel.skipBack15s()
+                            },
                             onTogglePlayPause = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (!playback.isPlaying) {
+                                    autoScrollPausedByUser = false
+                                    chromeVisible = false
+                                }
                                 viewModel.togglePlayPause()
                             },
-                            onSkipForward = viewModel::skipForward15s,
+                            onSkipForward = {
+                                autoScrollPausedByUser = false
+                                viewModel.skipForward15s()
+                            },
                             onSelectSpeed = { speed ->
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 viewModel.setPlaybackSpeed(speed)
                             },
                             onOpenSpeed = { showSpeedSheet = true },
+                            onOpenVoices = { showSpeechVoiceSheet = true },
                             onOpenSleep = { showSleepSheet = true },
                             onOpenBookmarks = { showBookmarksSheet = true },
                             modifier = Modifier.widthIn(max = 680.dp)
@@ -878,10 +1195,22 @@ fun ReaderScreen(
                         FrostedSilentAttachDeck(
                             attachState = uiState.attachAudioState,
                             bookmarkCount = uiState.bookmarks.size,
+                            activeVoiceLabel = activeVoiceLabel,
+                            isPersianTtsUnavailable = isPersianTtsUnavailable,
                             colors = readerColors,
                             hazeState = readerOverlayHazeState,
+                            onStartSpeech = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                autoScrollPausedByUser = false
+                                if (!isPersianTtsUnavailable) {
+                                    chromeVisible = false
+                                }
+                                viewModel.startSpeechPlayback()
+                            },
+                            onOpenVoices = { showSpeechVoiceSheet = true },
                             onAttachAudio = { audioAttachPicker.launch(arrayOf("audio/*")) },
                             onDismissError = viewModel::dismissAttachAudioError,
+                            onOpenAiSettings = { showAiSettingsSheet = true },
                             onOpenBookmarks = { showBookmarksSheet = true },
                             modifier = Modifier.widthIn(max = 680.dp)
                         )
@@ -904,8 +1233,25 @@ fun ReaderScreen(
         GeminiCompanionSheet(
             bookTitle = book.title,
             state = uiState.aiCompanionState,
+            geminiApiKeySet = prefs.geminiApiKey.isNotBlank(),
+            currentModel = prefs.geminiModel,
+            onOpenAiSettings = { showAiSettingsSheet = true },
             onDismiss = { showAiCompanionSheet = false },
             onRunAction = viewModel::runAiCompanionAction
+        )
+    }
+
+    if (showAiSettingsSheet) {
+        val connectionTestState by viewModel.geminiConnectionTestState.collectAsStateWithLifecycle()
+        GeminiAiSettingsSheet(
+            currentApiKey = prefs.geminiApiKey,
+            currentModel = prefs.geminiModel,
+            connectionTestState = connectionTestState,
+            onSaveApiKey = viewModel::setGeminiApiKey,
+            onSelectModel = viewModel::setGeminiModel,
+            onTestConnection = viewModel::testGeminiConnection,
+            onResetConnectionTest = viewModel::resetGeminiConnectionTest,
+            onDismiss = { showAiSettingsSheet = false }
         )
     }
 
@@ -932,7 +1278,92 @@ fun ReaderScreen(
             onFontSizeChange = viewModel::setFontSizeSp,
             onLineHeightChange = viewModel::setLineHeightMultiplier,
             onAutoScrollChange = viewModel::setAutoScrollEnabled,
+            onSelectCadenceHapticMode = viewModel::setCadenceHapticMode,
+            activeVoiceLabel = activeVoiceLabel,
+            onOpenSpeechSettings = {
+                showAppearanceSheet = false
+                showSpeechVoiceSheet = true
+            },
             onDismiss = { showAppearanceSheet = false }
+        )
+    }
+
+    if (showSpeechVoiceSheet && book != null) {
+        SpeechVoiceSheet(
+            bookHasAudio = book.hasAudio,
+            isSpeechMode = playback.isSpeechMode,
+            isPlaying = playback.isPlaying,
+            isPersianText = isPersianBookText,
+            preferences = prefs,
+            catalogState = ttsCatalogState,
+            isSpeakingPreview = isSpeakingPreview,
+            onRefreshCatalog = viewModel::refreshTtsCatalog,
+            onSetUseSpeechSynthesis = viewModel::setUseSpeechSynthesis,
+            onToggleSpeechPlayback = {
+                if (playback.isSpeechMode) {
+                    if (!playback.isPlaying && !isPersianTtsUnavailable) {
+                        showSpeechVoiceSheet = false
+                        chromeVisible = false
+                    }
+                    viewModel.togglePlayPause()
+                } else {
+                    if (!isPersianTtsUnavailable) {
+                        showSpeechVoiceSheet = false
+                        chromeVisible = false
+                    }
+                    viewModel.startSpeechPlayback()
+                }
+            },
+            onSelectEngine = viewModel::selectTtsEngine,
+            onSelectSystemVoice = viewModel::selectSystemVoice,
+            onSetPitch = viewModel::setTtsPitch,
+            onSelectCustomVoice = viewModel::selectCustomVoice,
+            onSaveCustomVoice = viewModel::saveCustomVoice,
+            onDeleteCustomVoice = viewModel::deleteCustomVoice,
+            onPreviewVoice = viewModel::previewVoice,
+            onStopPreview = viewModel::stopVoicePreview,
+            onDismiss = { showSpeechVoiceSheet = false }
+        )
+    }
+
+    if (showPersianTtsAlert) {
+        CadenceAlertDialog(
+            onDismissRequest = viewModel::dismissPersianTtsUnavailablePrompt,
+            containerColor = themeSpec.sheetBg,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = Color(0xFFF59E0B)
+                )
+            },
+            title = {
+                Text(
+                    text = stringResource(R.string.speech_persian_unavailable_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.speech_persian_unavailable_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::dismissPersianTtsUnavailablePrompt,
+                    modifier = Modifier.testTag("persian_tts_dialog_close_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.close),
+                        color = themeSpec.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            modifier = Modifier.testTag("persian_tts_unavailable_dialog")
         )
     }
 
@@ -961,14 +1392,21 @@ fun ReaderScreen(
         )
     }
 
-    pendingPassagePair?.let { (wordIndex, excerpt) ->
+    pendingPassageTriple?.let { (wordIndex, endWordIndex, excerpt) ->
         SavePassageSheet(
             excerpt = excerpt,
             onSave = { note ->
-                viewModel.saveHighlightedPassage(wordIndex, excerpt, note)
-                pendingPassagePair = null
+                viewModel.saveHighlightedPassage(
+                    wordIndex = wordIndex,
+                    endWordIndex = endWordIndex,
+                    excerptText = excerpt,
+                    note = note,
+                    snackbarLabel = highlightedMessage,
+                    alreadyHighlightedLabel = alreadyHighlightedMessage
+                )
+                pendingPassageTriple = null
             },
-            onDismiss = { pendingPassagePair = null }
+            onDismiss = { pendingPassageTriple = null }
         )
     }
 }
@@ -1072,12 +1510,15 @@ private fun FloatingFrostedTopBar(
                 )
             }
 
+            val appearanceCd = stringResource(R.string.reader_appearance)
             IconButton(
                 onClick = onOpenAppearance,
-                modifier = Modifier.testTag("reader_appearance_button")
+                modifier = Modifier
+                    .semantics { contentDescription = appearanceCd }
+                    .testTag("reader_appearance_button")
             ) {
                 Text(
-                    text = "Aa",
+                    text = stringResource(R.string.reader_appearance_glyph),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = colors.proseColor
@@ -1092,18 +1533,27 @@ private fun ReaderGlassMasthead(
     title: String,
     author: String,
     wordCount: Int,
+    audioDurationMs: Long,
     hasAudio: Boolean,
+    playbackSpeed: Float,
+    chromeVisible: Boolean,
     coverDrawableName: String?,
     customCoverPath: String?,
     accentColorHex: Long,
     secondaryColorHex: Long,
-    colors: ReaderVisualColors
+    colors: ReaderVisualColors,
+    onOpenSpeed: () -> Unit
 ) {
+    val uiChromeAlpha by animateFloatAsState(
+        targetValue = if (chromeVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "masthead_ui_alpha"
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1120,9 +1570,9 @@ private fun ReaderGlassMasthead(
                 modifier = Modifier
                     .width(58.dp)
                     .height(80.dp)
+                    .graphicsLayer { alpha = uiChromeAlpha }
             )
 
-            val activeLocale = LocalActiveLocale.current
             val isPersianTitle = LocalIsPersianLocale.current || containsPersianOrArabic(title)
             Column(
                 modifier = Modifier.weight(1f),
@@ -1137,23 +1587,33 @@ private fun ReaderGlassMasthead(
                     letterSpacing = 0.sp,
                     color = colors.proseColor
                 )
-                Text(
-                    text = stringResource(
-                        R.string.reader_masthead_meta,
-                        author,
-                        formatWordCount(wordCount, activeLocale)
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.spokenProseColor
-                )
+                if (author.isNotBlank()) {
+                    Text(
+                        text = author,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.spokenProseColor
+                    )
+                }
             }
         }
+
+        ReaderTextSummaryCard(
+            wordCount = wordCount,
+            audioDurationMs = audioDurationMs,
+            hasAudio = hasAudio,
+            playbackSpeed = playbackSpeed,
+            colors = colors,
+            enabled = chromeVisible,
+            onOpenSpeed = onOpenSpeed,
+            modifier = Modifier.graphicsLayer { alpha = uiChromeAlpha }
+        )
 
         FrostedGlassSurface(
             shape = CircleShape,
             isDark = colors.isDark,
             tintColor = if (colors.isDark) Color(0xFF281232) else Color(0xFFFFF8F5),
-            alphaFill = if (colors.isDark) 0.48f else 0.72f
+            alphaFill = if (colors.isDark) 0.48f else 0.72f,
+            modifier = Modifier.graphicsLayer { alpha = uiChromeAlpha }
         ) {
             Text(
                 text = if (hasAudio) {
@@ -1170,11 +1630,110 @@ private fun ReaderGlassMasthead(
 }
 
 @Composable
+private fun ReaderTextSummaryCard(
+    wordCount: Int,
+    audioDurationMs: Long,
+    hasAudio: Boolean,
+    playbackSpeed: Float,
+    colors: ReaderVisualColors,
+    enabled: Boolean,
+    onOpenSpeed: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeLocale = LocalActiveLocale.current
+    val isPersianLocale = LocalIsPersianLocale.current
+    val speedLabel = formatPlaybackSpeed(playbackSpeed, activeLocale)
+    val speedCd = stringResource(R.string.reader_summary_speed_cd, speedLabel)
+    val estimatedReadingMs = remember(wordCount, audioDurationMs, hasAudio, playbackSpeed) {
+        estimateReadingDurationMs(
+            wordCount = wordCount,
+            audioDurationMs = audioDurationMs,
+            hasAudio = hasAudio,
+            playbackSpeed = playbackSpeed
+        )
+    }
+    val durationText = formatInsightDuration(
+        ms = estimatedReadingMs,
+        isPersian = isPersianLocale,
+        locale = activeLocale
+    )
+
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onOpenSpeed)
+            .semantics { contentDescription = speedCd }
+            .testTag("reader_text_summary_card")
+    ) {
+        FrostedGlassSurface(
+            shape = CircleShape,
+            isDark = colors.isDark,
+            tintColor = if (colors.isDark) Color(0xFF281232) else Color(0xFFFFF8F5),
+            alphaFill = if (colors.isDark) 0.42f else 0.66f
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MenuBook,
+                    contentDescription = null,
+                    tint = colors.spokenProseColor.copy(alpha = 0.85f),
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = stringResource(
+                        R.string.library_words_count,
+                        formatWordCount(wordCount, activeLocale)
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.spokenProseColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("reader_summary_word_count")
+                )
+
+                Text(
+                    text = "•",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.spokenProseColor.copy(alpha = 0.45f)
+                )
+
+                Icon(
+                    imageVector = Icons.Rounded.Schedule,
+                    contentDescription = null,
+                    tint = colors.secondaryAccent.copy(alpha = 0.90f),
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = stringResource(
+                        R.string.reader_summary_time_compact,
+                        durationText,
+                        speedLabel
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.spokenProseColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("reader_summary_reading_time")
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun FrostedWaveformPlayerDeck(
     bookSeed: Int,
     currentMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
+    isSpeechMode: Boolean,
+    activeVoiceLabel: String,
     playbackSpeed: Float,
     sleepTimer: SleepTimerState,
     bookmarkCount: Int,
@@ -1186,16 +1745,19 @@ private fun FrostedWaveformPlayerDeck(
     onSkipForward: () -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onOpenSpeed: () -> Unit,
+    onOpenVoices: () -> Unit,
     onOpenSleep: () -> Unit,
     onOpenBookmarks: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val activeLocale = LocalActiveLocale.current
     val safeDuration = durationMs.coerceAtLeast(1L)
     val progress = (currentMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     val fineTuneCd = stringResource(
         R.string.reader_speed_fine_tune_cd,
-        formatPlaybackSpeed(playbackSpeed)
+        formatPlaybackSpeed(playbackSpeed, activeLocale)
     )
+    val voicesCd = stringResource(R.string.reader_voices_cd)
 
     FrostedGlassSurface(
         shape = RoundedCornerShape(30.dp),
@@ -1226,15 +1788,67 @@ private fun FrostedWaveformPlayerDeck(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = formatDurationMs(currentMs),
+                    text = formatDurationMs(currentMs, activeLocale),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.secondaryAccent
                 )
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenVoices)
+                        .semantics { contentDescription = voicesCd }
+                        .testTag("reader_voices_button")
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isSpeechMode) {
+                            colors.primaryAccent.copy(alpha = 0.16f)
+                        } else {
+                            colors.proseColor.copy(alpha = 0.08f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSpeechMode) colors.primaryAccent.copy(alpha = 0.45f)
+                            else colors.proseColor.copy(alpha = 0.16f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RecordVoiceOver,
+                                contentDescription = null,
+                                tint = if (isSpeechMode) colors.primaryAccent else colors.secondaryAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (isSpeechMode) {
+                                    activeVoiceLabel
+                                } else {
+                                    stringResource(R.string.speech_button_label)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.proseColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 150.dp)
+                            )
+                        }
+                    }
+                }
+
                 Text(
-                    text = formatDurationMs(durationMs),
+                    text = formatDurationMs(durationMs, activeLocale),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.spokenProseColor
                 )
@@ -1269,7 +1883,7 @@ private fun FrostedWaveformPlayerDeck(
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = formatPlaybackSpeed(playbackSpeed),
+                            text = formatPlaybackSpeed(playbackSpeed, activeLocale),
                             style = MaterialTheme.typography.labelMedium,
                             letterSpacing = 0.sp,
                             color = colors.proseColor
@@ -1329,7 +1943,7 @@ private fun FrostedWaveformPlayerDeck(
                     ) {
                         if (sleepTimer.isActive && sleepTimer.remainingSeconds > 0) {
                             Text(
-                                text = formatSecondsCountdown(sleepTimer.remainingSeconds),
+                                text = formatSecondsCountdown(sleepTimer.remainingSeconds, activeLocale),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.secondaryAccent
                             )
@@ -1368,9 +1982,9 @@ private fun FrostedWaveformPlayerDeck(
 }
 
 private val QuickPlaybackSpeedSteps = listOf(
-    0.5f to "0.5x",
+    0.5f to "0_5x",
     1.0f to "1x",
-    1.5f to "1.5x",
+    1.5f to "1_5x",
     2.0f to "2x"
 )
 
@@ -1381,6 +1995,7 @@ private fun PlaybackSpeedToggleBar(
     onSelectSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val activeLocale = LocalActiveLocale.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1393,7 +2008,7 @@ private fun PlaybackSpeedToggleBar(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        QuickPlaybackSpeedSteps.forEach { (speed, label) ->
+        QuickPlaybackSpeedSteps.forEach { (speed, tagSlug) ->
             val selected = abs(currentSpeed - speed) < 0.03f
             val bgStart by animateColorAsState(
                 targetValue = if (selected) colors.primaryAccent else Color.Transparent,
@@ -1410,8 +2025,8 @@ private fun PlaybackSpeedToggleBar(
                 animationSpec = tween(durationMillis = 200),
                 label = "speed_pill_label"
             )
+            val label = formatPlaybackSpeed(speed, activeLocale)
             val optionCd = stringResource(R.string.reader_speed_option_cd, label)
-            val tagSlug = label.replace(".", "_")
 
             Box(
                 modifier = Modifier
@@ -1456,10 +2071,15 @@ private fun PlaybackSpeedToggleBar(
 private fun FrostedSilentAttachDeck(
     attachState: AttachAudioState,
     bookmarkCount: Int,
+    activeVoiceLabel: String,
+    isPersianTtsUnavailable: Boolean,
     colors: ReaderVisualColors,
     hazeState: HazeState,
+    onStartSpeech: () -> Unit,
+    onOpenVoices: () -> Unit,
     onAttachAudio: () -> Unit,
     onDismissError: () -> Unit,
+    onOpenAiSettings: () -> Unit = {},
     onOpenBookmarks: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1506,23 +2126,43 @@ private fun FrostedSilentAttachDeck(
                 }
 
                 is AttachAudioState.Error -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = attachState.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = onDismissError) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.close),
-                                tint = colors.spokenProseColor
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = attachState.message.asString(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f)
                             )
+                            IconButton(onClick = onDismissError) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.close),
+                                    tint = colors.spokenProseColor
+                                )
+                            }
+                        }
+                        if (attachState.isMissingApiKey) {
+                            TextButton(
+                                onClick = onOpenAiSettings,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("silent_attach_configure_key_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Key,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.ai_api_key_configure_cta))
+                            }
                         }
                     }
                 }
@@ -1531,7 +2171,7 @@ private fun FrostedSilentAttachDeck(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
@@ -1544,11 +2184,42 @@ private fun FrostedSilentAttachDeck(
                                 color = colors.proseColor
                             )
                             Text(
-                                text = stringResource(R.string.reader_silent_mode_sub),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.spokenProseColor,
-                                maxLines = 2
+                                text = activeVoiceLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.secondaryAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.proseColor.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, colors.proseColor.copy(alpha = 0.16f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable(onClick = onOpenVoices)
+                                .testTag("silent_voices_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RecordVoiceOver,
+                                    contentDescription = null,
+                                    tint = colors.secondaryAccent,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.speech_button_label),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.proseColor,
+                                    maxLines = 1
+                                )
+                            }
                         }
 
                         IconButton(
@@ -1561,28 +2232,110 @@ private fun FrostedSilentAttachDeck(
                                 tint = if (bookmarkCount > 0) colors.primaryAccent else colors.proseColor
                             )
                         }
+                    }
 
-                        LiquidGradientButtonBox(
-                            onClick = onAttachAudio,
+                    if (isPersianTtsUnavailable) {
+                        val warnColor = Color(0xFFF59E0B)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = warnColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, warnColor.copy(alpha = 0.42f)),
                             modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("silent_persian_tts_notice")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = warnColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.speech_persian_unavailable_default_msg),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.proseColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LiquidGradientButtonBox(
+                            onClick = onStartSpeech,
+                            modifier = Modifier
+                                .weight(1f)
                                 .minimumInteractiveComponentSize()
+                                .testTag("reader_start_speech_button")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = stringResource(R.string.speech_listen_action),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.proseColor.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, colors.proseColor.copy(alpha = 0.18f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable(onClick = onAttachAudio)
                                 .testTag("reader_attach_audio_button")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.AudioFile,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = colors.primaryAccent,
                                     modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = stringResource(R.string.reader_attach_audio_action),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White
+                                    color = colors.proseColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

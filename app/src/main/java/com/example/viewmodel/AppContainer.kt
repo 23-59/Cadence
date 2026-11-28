@@ -16,19 +16,21 @@ class AppContainer(context: Context) {
     val repository: CadenceRepository by lazy { CadenceRepository(appContext, database.cadenceDao()) }
     val preferences: UserPreferencesRepository by lazy { UserPreferencesRepository(appContext) }
     val geminiClient: GeminiTranscriptionClient by lazy { GeminiTranscriptionClient() }
-    val playbackController: GlobalPlaybackController by lazy { GlobalPlaybackController(repository) }
+    val playbackController: GlobalPlaybackController by lazy {
+        GlobalPlaybackController(appContext, repository, preferences)
+    }
 
     val libraryViewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LibraryViewModel(repository, preferences, playbackController) as T
+            return LibraryViewModel(repository, preferences, geminiClient, playbackController) as T
         }
     }
 
     val importViewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return ImportViewModel(repository, preferences, geminiClient) as T
+            return ImportViewModel(appContext, repository, preferences, geminiClient) as T
         }
     }
 
@@ -42,7 +44,7 @@ class AppContainer(context: Context) {
     val insightsViewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return InsightsViewModel(repository) as T
+            return InsightsViewModel(repository, preferences) as T
         }
     }
 
@@ -53,6 +55,7 @@ class AppContainer(context: Context) {
                 return ReaderViewModel(
                     bookId = bookId,
                     initialStartWord = startWordIndex,
+                    appContext = appContext,
                     repository = repository,
                     preferences = preferences,
                     geminiClient = geminiClient,

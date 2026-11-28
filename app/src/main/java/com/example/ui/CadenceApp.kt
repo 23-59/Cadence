@@ -3,13 +3,6 @@ package com.example.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.res.AssetManager
-import android.content.res.Configuration
-import android.content.res.Resources
-import android.text.TextUtils
-import android.view.View
-import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -84,19 +77,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.os.ConfigurationCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -119,6 +107,7 @@ import com.example.ui.components.LiquidGradientButtonBox
 import com.example.ui.components.LiquidMeshBackdrop
 import com.example.ui.components.LocalHazeState
 import com.example.ui.components.MiniWaveformBars
+import com.example.ui.components.ProvideAppLocaleAndDirection
 import com.example.ui.components.formatLocalizedNumber
 import com.example.ui.components.frostedGlass
 import com.example.ui.screens.ImportScreen
@@ -145,7 +134,6 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
-import java.util.Locale
 
 object CadenceRoutes {
     const val LIBRARY = "library"
@@ -341,6 +329,10 @@ fun CadenceApp(container: AppContainer) {
                                                 },
                                                 onSelectAppearanceMode = libraryViewModel::setAppAppearanceMode,
                                                 onSelectLanguage = libraryViewModel::setAppLanguage,
+                                                onSetGeminiApiKey = libraryViewModel::setGeminiApiKey,
+                                                onSetGeminiModel = libraryViewModel::setGeminiModel,
+                                                onTestGeminiConnection = libraryViewModel::testGeminiConnection,
+                                                onResetGeminiConnectionTest = libraryViewModel::resetGeminiConnectionTest,
                                                 onStartImport = { mode ->
                                                     importViewModel.selectMode(mode)
                                                     navigateTopLevel(CadenceRoutes.IMPORT)
@@ -531,65 +523,6 @@ fun CadenceApp(container: AppContainer) {
         }
         }
     }
-}
-
-/**
- * Provides instant, zero-lag in-Compose locale, Configuration, Context, and LayoutDirection
- * (LTR <-> RTL) overrides without recreating the Activity, preserving audio playback,
- * Haze blur layers, scroll offsets, and navigation backstack.
- */
-@Composable
-private fun ProvideAppLocaleAndDirection(
-    appLanguage: AppLanguage,
-    content: @Composable () -> Unit
-) {
-    val baseContext = LocalContext.current
-    val baseConfig = LocalConfiguration.current
-    val activityResultRegistryOwner = LocalActivityResultRegistryOwner.current
-    val onBackPressedDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
-
-    val targetLocale = remember(appLanguage, baseConfig) {
-        when (appLanguage) {
-            AppLanguage.ENGLISH -> Locale("en")
-            AppLanguage.PERSIAN -> Locale("fa")
-            AppLanguage.SYSTEM -> {
-                ConfigurationCompat.getLocales(baseConfig).get(0) ?: Locale.getDefault()
-            }
-        }
-    }
-
-    val isPersian = targetLocale.language.equals("fa", ignoreCase = true)
-    val isRtl = isPersian ||
-        TextUtils.getLayoutDirectionFromLocale(targetLocale) == View.LAYOUT_DIRECTION_RTL
-    val layoutDirection = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-
-    val localizedResourcesContext = remember(baseContext, baseConfig, targetLocale) {
-        val newConfig = Configuration(baseConfig).apply {
-            setLocale(targetLocale)
-            setLayoutDirection(targetLocale)
-        }
-        val configContext = baseContext.createConfigurationContext(newConfig)
-        // Wrap baseContext (Activity) so Activity/Context unwrappers keep finding MainActivity
-        // while Compose stringResource() reads the updated locale's Resources.
-        object : ContextWrapper(baseContext) {
-            override fun getResources(): Resources = configContext.resources
-            override fun getAssets(): AssetManager = configContext.assets
-            override fun createConfigurationContext(overrideConfiguration: Configuration): Context =
-                configContext.createConfigurationContext(overrideConfiguration)
-        }
-    }
-
-    val baseProviders = buildList {
-        add(LocalContext provides localizedResourcesContext)
-        add(LocalConfiguration provides localizedResourcesContext.resources.configuration)
-        add(LocalLayoutDirection provides layoutDirection)
-        add(LocalActiveLocale provides targetLocale)
-        add(LocalIsPersianLocale provides isPersian)
-        activityResultRegistryOwner?.let { add(LocalActivityResultRegistryOwner provides it) }
-        onBackPressedDispatcherOwner?.let { add(LocalOnBackPressedDispatcherOwner provides it) }
-    }.toTypedArray()
-
-    CompositionLocalProvider(*baseProviders, content = content)
 }
 
 @Composable

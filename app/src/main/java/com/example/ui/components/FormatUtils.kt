@@ -2,40 +2,73 @@ package com.example.ui.components
 
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.roundToLong
 
-fun formatDurationMs(ms: Long): String {
+fun formatDurationMs(ms: Long, locale: Locale = Locale.US): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     val hours = totalSec / 3600L
     val minutes = (totalSec % 3600L) / 60L
     val seconds = totalSec % 60L
+    val nf = NumberFormat.getIntegerInstance(locale).apply { isGroupingUsed = false }
+    val nf2 = NumberFormat.getIntegerInstance(locale).apply {
+        isGroupingUsed = false
+        minimumIntegerDigits = 2
+    }
     return if (hours > 0L) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        "${nf.format(hours)}:${nf2.format(minutes)}:${nf2.format(seconds)}"
     } else {
-        String.format(Locale.US, "%d:%02d", minutes, seconds)
+        "${nf.format(minutes)}:${nf2.format(seconds)}"
     }
 }
 
-fun formatSecondsCountdown(totalSeconds: Int): String {
+fun formatSecondsCountdown(totalSeconds: Int, locale: Locale = Locale.US): String {
     val safe = totalSeconds.coerceAtLeast(0)
     val minutes = safe / 60
     val seconds = safe % 60
-    return String.format(Locale.US, "%d:%02d", minutes, seconds)
-}
-
-fun formatPlaybackSpeed(speed: Float): String {
-    val rounded = Math.round(speed * 100f) / 100f
-    return when {
-        rounded == rounded.toInt().toFloat() -> String.format(Locale.US, "%.1fx", rounded)
-        (rounded * 10f) == (rounded * 10f).toInt().toFloat() -> String.format(Locale.US, "%.1fx", rounded)
-        else -> String.format(Locale.US, "%.2fx", rounded)
+    val nf = NumberFormat.getIntegerInstance(locale).apply { isGroupingUsed = false }
+    val nf2 = NumberFormat.getIntegerInstance(locale).apply {
+        isGroupingUsed = false
+        minimumIntegerDigits = 2
     }
+    return "${nf.format(minutes)}:${nf2.format(seconds)}"
 }
 
-fun formatFileSize(bytes: Long): String {
-    if (bytes <= 0L) return "0 KB"
+fun formatPlaybackSpeed(speed: Float, locale: Locale = Locale.US): String {
+    val rounded = Math.round(speed * 100f) / 100f
+    val twoDecimals = (rounded * 10f) != (rounded * 10f).toInt().toFloat()
+    val nf = NumberFormat.getNumberInstance(locale).apply {
+        isGroupingUsed = false
+        minimumFractionDigits = if (twoDecimals) 2 else 1
+        maximumFractionDigits = if (twoDecimals) 2 else 1
+    }
+    val unit = if (locale.language.equals("fa", ignoreCase = true)) "×" else "x"
+    return "${nf.format(rounded.toDouble())}$unit"
+}
+
+fun formatLineSpacing(multiplier: Float, locale: Locale = Locale.US): String {
+    val nf = NumberFormat.getNumberInstance(locale).apply {
+        isGroupingUsed = false
+        minimumFractionDigits = 2
+        maximumFractionDigits = 2
+    }
+    val unit = if (locale.language.equals("fa", ignoreCase = true)) "×" else "x"
+    return "${nf.format(multiplier.toDouble())}$unit"
+}
+
+fun formatFileSize(bytes: Long, isPersian: Boolean = false, locale: Locale = Locale.US): String {
+    val kbUnit = if (isPersian) "کیلوبایت" else "KB"
+    val mbUnit = if (isPersian) "مگابایت" else "MB"
+    val nfInt = NumberFormat.getIntegerInstance(locale)
+    if (bytes <= 0L) return "${nfInt.format(0)} $kbUnit"
     val kb = bytes / 1024.0
-    if (kb < 1024.0) return String.format(Locale.US, "%.0f KB", kb)
-    return String.format(Locale.US, "%.1f MB", kb / 1024.0)
+    if (kb < 1024.0) {
+        return "${nfInt.format(kb.roundToLong())} $kbUnit"
+    }
+    val nfDecimal = NumberFormat.getNumberInstance(locale).apply {
+        minimumFractionDigits = 1
+        maximumFractionDigits = 1
+    }
+    return "${nfDecimal.format(kb / 1024.0)} $mbUnit"
 }
 
 fun formatInsightDuration(ms: Long, isPersian: Boolean = false, locale: Locale = Locale.US): String {
@@ -69,4 +102,19 @@ fun formatWordCount(count: Int, locale: Locale = Locale.US): String {
 
 fun formatLocalizedNumber(value: Int, locale: Locale = Locale.US): String {
     return NumberFormat.getIntegerInstance(locale).format(value)
+}
+
+fun estimateReadingDurationMs(
+    wordCount: Int,
+    audioDurationMs: Long,
+    hasAudio: Boolean,
+    playbackSpeed: Float
+): Long {
+    val safeSpeed = playbackSpeed.coerceIn(0.5f, 2.0f).toDouble()
+    if (hasAudio && audioDurationMs > 0L) {
+        return (audioDurationMs.toDouble() / safeSpeed).roundToLong().coerceAtLeast(1_000L)
+    }
+    if (wordCount <= 0) return 0L
+    val baseMinutes = wordCount.toDouble() / (200.0 * safeSpeed)
+    return (baseMinutes * 60_000.0).roundToLong().coerceAtLeast(1_000L)
 }

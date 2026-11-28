@@ -1,11 +1,14 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.audio.GlobalPlaybackController
 import com.example.audio.PlaybackSnapshot
+import com.example.audio.TtsCatalogState
 import com.example.data.local.BookEntity
 import com.example.data.local.ReadingSessionEntity
 import com.example.data.local.SavedPassageEntity
@@ -13,6 +16,8 @@ import com.example.data.local.SyncedWordEntity
 import com.example.data.preferences.AppAppearanceMode
 import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.AppThemePalette
+import com.example.data.preferences.CustomVoiceProfile
+import com.example.data.preferences.GeminiModelOption
 import com.example.data.preferences.ReaderFontStyle
 import com.example.data.preferences.ReaderHighlightStyle
 import com.example.data.preferences.ReaderHighlightTheme
@@ -20,8 +25,14 @@ import com.example.data.preferences.ReaderThemeMode
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.CadenceRepository
+import com.example.network.GeminiApiKeyMissingException
+import com.example.network.GeminiConnectionTestState
 import com.example.network.GeminiTranscriptionClient
 import com.example.network.TranscriptionStage
+import com.example.ui.theme.containsPersianOrArabic
+import com.example.util.UiText
+import com.example.util.resolveLocale
+import com.example.util.toUiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -29,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -44,13 +56,13 @@ data class ReaderParagraph(
     val endWordIndex: Int
 )
 
-enum class SleepTimerOption(val label: String, val minutes: Int?) {
-    OFF("Off", null),
-    MIN_5("5 min", 5),
-    MIN_15("15 min", 15),
-    MIN_30("30 min", 30),
-    MIN_45("45 min", 45),
-    END_OF_BOOK("End of volume", -1)
+enum class SleepTimerOption(val minutes: Int?) {
+    OFF(null),
+    MIN_5(5),
+    MIN_15(15),
+    MIN_30(30),
+    MIN_45(45),
+    END_OF_BOOK(-1)
 }
 
 data class SleepTimerState(
@@ -63,7 +75,10 @@ data class SleepTimerState(
 sealed interface AttachAudioState {
     data object Idle : AttachAudioState
     data class Running(val stage: TranscriptionStage) : AttachAudioState
-    data class Error(val message: String) : AttachAudioState
+    data class Error(
+        val message: UiText,
+        val isMissingApiKey: Boolean = false
+    ) : AttachAudioState
 }
 
 enum class AiCompanionAction {
@@ -75,10 +90,14 @@ enum class AiCompanionAction {
 
 sealed interface AiCompanionState {
     data object Idle : AiCompanionState
-    data class Loading(val heading: String) : AiCompanionState
-    data class Streaming(val heading: String, val text: String) : AiCompanionState
-    data class Success(val heading: String, val text: String) : AiCompanionState
-    data class Error(val heading: String, val message: String) : AiCompanionState
+    data class Loading(val heading: UiText) : AiCompanionState
+    data class Streaming(val heading: UiText, val text: String) : AiCompanionState
+    data class Success(val heading: UiText, val text: String) : AiCompanionState
+    data class Error(
+        val heading: UiText,
+        val message: UiText,
+        val isMissingApiKey: Boolean = false
+    ) : AiCompanionState
 }
 
 sealed interface WordExplainState {
@@ -86,7 +105,10 @@ sealed interface WordExplainState {
     data object Loading : WordExplainState
     data class Streaming(val text: String) : WordExplainState
     data class Success(val text: String) : WordExplainState
-    data class Error(val message: String) : WordExplainState
+    data class Error(
+        val message: UiText,
+        val isMissingApiKey: Boolean = false
+    ) : WordExplainState
 }
 
 data class WordPopoverState(
@@ -112,18 +134,20 @@ data class ReaderUiState(
     val words: List<SyncedWordEntity> = emptyList(),
     val paragraphs: List<ReaderParagraph> = emptyList(),
     val bookmarks: List<SavedPassageEntity> = emptyList(),
+    val savedHighlightRanges: List<IntRange> = emptyList(),
     val playback: PlaybackSnapshot = PlaybackSnapshot(),
     val preferences: UserPreferences = UserPreferences(),
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val attachAudioState: AttachAudioState = AttachAudioState.Idle,
     val aiCompanionState: AiCompanionState = AiCompanionState.Idle,
     val wordPopover: WordPopoverState? = null,
-    val snackbarMessage: String? = null
+    val snackbarMessage: UiText? = null
 )
 
 class ReaderViewModel(
     private val bookId: Long,
     private val initialStartWord: Int?,
+    private val appContext: Context,
     private val repository: CadenceRepository,
     private val preferences: UserPreferencesRepository,
     private val geminiClient: GeminiTranscriptionClient,
@@ -133,12 +157,18 @@ class ReaderViewModel(
     private val _attachAudioState = MutableStateFlow<AttachAudioState>(AttachAudioState.Idle)
     private val _aiCompanionState = MutableStateFlow<AiCompanionState>(AiCompanionState.Idle)
     private val _wordPopover = MutableStateFlow<WordPopoverState?>(null)
-    private val _snackbar = MutableStateFlow<String?>(null)
+    private val _snackbar = MutableStateFlow<UiText?>(null)
     private val _textActiveWordIndex = MutableStateFlow<Int?>(initialStartWord)
     private val _isPositionReady = MutableStateFlow(false)
+    private val _geminiConnectionTestState = MutableStateFlow<GeminiConnectionTestState>(GeminiConnectionTestState.Idle)
+    val geminiConnectionTestState: StateFlow<GeminiConnectionTestState> = _geminiConnectionTestState.asStateFlow()
+    val ttsCatalogState: StateFlow<TtsCatalogState> = playbackController.ttsCatalogState
+    val isSpeakingPreview: StateFlow<Boolean> = playbackController.isSpeakingPreview
+    val persianTtsUnavailablePrompt: StateFlow<Boolean> = playbackController.persianTtsUnavailablePrompt
 
     private var aiJob: Job? = null
     private var popoverAiJob: Job? = null
+    private var connectionTestJob: Job? = null
     private var textSaveDebounceJob: Job? = null
     private var silentTickerJob: Job? = null
     private var lastPersistedTextWordIndex = -1
@@ -176,7 +206,7 @@ class ReaderViewModel(
         val attachState: AttachAudioState,
         val aiState: AiCompanionState,
         val popover: WordPopoverState?,
-        val message: String?,
+        val message: UiText?,
         val textWordIndex: Int?,
         val isPositionReady: Boolean
     )
@@ -189,12 +219,15 @@ class ReaderViewModel(
     ) { (book, words, passages), globalPlayback, prefs, meta ->
         val paragraphs = groupWordsIntoParagraphs(words)
         val isThisBookActive = globalPlayback.activeBook?.id == bookId
+        val isThisBookVoiceSession = isThisBookActive &&
+            (book?.hasAudio == true || globalPlayback.playback.isSpeechMode)
         val maxIdx = (words.size - 1).coerceAtLeast(0)
-        val effectivePlayback = if (book != null && book.hasAudio && isThisBookActive) {
+        val effectivePlayback = if (book != null && isThisBookVoiceSession) {
             globalPlayback.playback
         } else if (book != null && !book.hasAudio) {
             PlaybackSnapshot(
                 hasAudio = false,
+                isSpeechMode = false,
                 durationMs = 0L,
                 currentPositionMs = 0L,
                 activeWordIndex = (meta.textWordIndex ?: book.lastWordIndex).coerceIn(0, maxIdx),
@@ -203,6 +236,7 @@ class ReaderViewModel(
         } else {
             PlaybackSnapshot(
                 hasAudio = book?.hasAudio == true,
+                isSpeechMode = false,
                 durationMs = book?.durationMs ?: 0L,
                 currentPositionMs = book?.lastPositionMs ?: 0L,
                 activeWordIndex = (book?.lastWordIndex ?: 0).coerceIn(0, maxIdx),
@@ -210,6 +244,11 @@ class ReaderViewModel(
             )
         }
         val effectiveNotice = meta.message ?: globalPlayback.sleepFinishedNotice
+        val highlightRanges = mergeDisjointHighlightRanges(
+            passages
+                .filter { !it.isBookmarkOnly && it.excerptText.isNotBlank() }
+                .mapNotNull { computeHighlightWordRange(it, words) }
+        )
         ReaderUiState(
             isLoading = book == null,
             isPositionReady = meta.isPositionReady,
@@ -217,6 +256,7 @@ class ReaderViewModel(
             words = words,
             paragraphs = paragraphs,
             bookmarks = passages,
+            savedHighlightRanges = highlightRanges,
             playback = effectivePlayback,
             preferences = prefs,
             sleepTimer = if (isThisBookActive) globalPlayback.sleepTimer else SleepTimerState(),
@@ -463,12 +503,33 @@ class ReaderViewModel(
 
         popoverAiJob?.cancel()
         popoverAiJob = viewModelScope.launch {
+            val prefs = preferences.preferencesFlow.first()
+            if (prefs.geminiApiKey.isBlank()) {
+                _wordPopover.value = currentPopover.copy(
+                    explainState = WordExplainState.Error(
+                        message = UiText.Res(R.string.ai_api_key_missing_error),
+                        isMissingApiKey = true
+                    )
+                )
+                return@launch
+            }
+
+            val activeLocale = prefs.appLanguage.resolveLocale(appContext.resources.configuration)
+            val replyInPersian = activeLocale.language.equals("fa", ignoreCase = true) ||
+                containsPersianOrArabic(currentPopover.selectedText) ||
+                containsPersianOrArabic(currentPopover.sentence)
+            val languageDirective = if (replyInPersian) {
+                " Respond naturally in Persian (فارسی)."
+            } else {
+                " Match the language of the passage if non-English."
+            }
+
             _wordPopover.value = currentPopover.copy(explainState = WordExplainState.Loading)
             val accumulated = StringBuilder()
             val prompt = if (currentPopover.wordCount <= 1) {
                 """
                 You are an insightful, concise reading tutor inside an audiobook reader.
-                In 2 to 3 crisp, crystal-clear sentences, explain the word "${currentPopover.selectedText}" and the meaning/nuance of the sentence below from "${book.title}" by ${book.author}. Match the language of the passage if non-English. No markdown headings or bullet lists—just smooth, helpful prose.
+                In 2 to 3 crisp, crystal-clear sentences, explain the word "${currentPopover.selectedText}" and the meaning/nuance of the sentence below from "${book.title}" by ${book.author}.$languageDirective No markdown headings or bullet lists—just smooth, helpful prose.
 
                 SENTENCE:
                 "${currentPopover.sentence}"
@@ -476,7 +537,7 @@ class ReaderViewModel(
             } else {
                 """
                 You are an insightful, concise reading tutor inside an audiobook reader.
-                In 2 to 4 crisp, crystal-clear sentences, explain the meaning, nuance, and significance of the selected excerpt below from "${book.title}" by ${book.author}. Match the language of the excerpt if non-English. No markdown headings or bullet lists—just smooth, helpful prose.
+                In 2 to 4 crisp, crystal-clear sentences, explain the meaning, nuance, and significance of the selected excerpt below from "${book.title}" by ${book.author}.$languageDirective No markdown headings or bullet lists—just smooth, helpful prose.
 
                 SELECTED EXCERPT:
                 "${currentPopover.selectedText}"
@@ -488,7 +549,11 @@ class ReaderViewModel(
 
             try {
                 withTimeout(60_000L) {
-                    geminiClient.streamReadingInsight(prompt).collect { chunk ->
+                    geminiClient.streamReadingInsight(
+                        prompt = prompt,
+                        apiKey = prefs.geminiApiKey,
+                        model = prefs.geminiModel
+                    ).collect { chunk ->
                         accumulated.append(chunk)
                         _wordPopover.value = _wordPopover.value?.copy(
                             explainState = WordExplainState.Streaming(accumulated.toString())
@@ -501,21 +566,32 @@ class ReaderViewModel(
                     )
                 } else {
                     _wordPopover.value = _wordPopover.value?.copy(
-                        explainState = WordExplainState.Error("Gemini returned an empty explanation.")
+                        explainState = WordExplainState.Error(
+                            UiText.Res(R.string.reader_error_empty_explanation)
+                        )
                     )
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Popover AI explain timed out", e)
                 _wordPopover.value = _wordPopover.value?.copy(
-                    explainState = WordExplainState.Error("Explanation timed out after 60 seconds.")
+                    explainState = WordExplainState.Error(
+                        UiText.Res(R.string.reader_error_explanation_timeout)
+                    )
                 )
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: GeminiApiKeyMissingException) {
+                _wordPopover.value = _wordPopover.value?.copy(
+                    explainState = WordExplainState.Error(
+                        message = UiText.Res(R.string.ai_api_key_missing_error),
+                        isMissingApiKey = true
+                    )
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Popover AI explain failed", e)
                 _wordPopover.value = _wordPopover.value?.copy(
                     explainState = WordExplainState.Error(
-                        e.localizedMessage ?: "Gemini could not explain this passage."
+                        e.toUiText(R.string.reader_error_explain_failed)
                     )
                 )
             }
@@ -539,13 +615,20 @@ class ReaderViewModel(
                     isBookmarkOnly = true
                 )
             )
-            _snackbar.value = "Bookmark saved"
+            _snackbar.value = UiText.Res(R.string.reader_snackbar_bookmark_saved)
         }
     }
 
     fun attachAudioFileToBook(uri: Uri) {
         viewModelScope.launch {
             val prefs = preferences.preferencesFlow.first()
+            if (prefs.geminiApiKey.isBlank()) {
+                _attachAudioState.value = AttachAudioState.Error(
+                    message = UiText.Res(R.string.ai_api_key_missing_error),
+                    isMissingApiKey = true
+                )
+                return@launch
+            }
             _attachAudioState.value = AttachAudioState.Running(TranscriptionStage.PREPARING)
             try {
                 val audioMeta = repository.copyAudioUriToAppStorage(uri)
@@ -561,6 +644,8 @@ class ReaderViewModel(
                     mimeType = audioMeta.mimeType,
                     providedText = fullText.ifBlank { null },
                     durationMs = audioMeta.durationMs,
+                    apiKey = prefs.geminiApiKey,
+                    model = prefs.geminiModel,
                     onStage = { stage ->
                         _attachAudioState.value = AttachAudioState.Running(stage)
                     }
@@ -573,7 +658,8 @@ class ReaderViewModel(
                             bookId = bookId,
                             audioFilePath = audioMeta.localFile.absolutePath,
                             durationMs = transcription.computedDurationMs,
-                            words = transcription.words
+                            words = transcription.words,
+                            language = prefs.appLanguage
                         )
                         val refreshedBook = repository.getBookById(bookId)
                         val refreshedWords = repository.getWordsForBook(bookId)
@@ -585,25 +671,26 @@ class ReaderViewModel(
                             )
                         }
                         _attachAudioState.value = AttachAudioState.Idle
-                        _snackbar.value = "Voiceover synced word-by-word!"
+                        _snackbar.value = UiText.Res(R.string.reader_snackbar_voiceover_synced)
                     },
                     onFailure = { err ->
                         _attachAudioState.value = AttachAudioState.Error(
-                            message = err.localizedMessage ?: "Failed to sync audio with text."
+                            message = err.toUiText(R.string.reader_error_attach_audio_failed),
+                            isMissingApiKey = err is GeminiApiKeyMissingException
                         )
                     }
                 )
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Attach audio alignment timed out", e)
                 _attachAudioState.value = AttachAudioState.Error(
-                    message = "Audio alignment timed out after 60 seconds. Please try a shorter clip."
+                    message = UiText.Res(R.string.reader_error_attach_audio_timeout)
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Attach audio alignment failed", e)
                 _attachAudioState.value = AttachAudioState.Error(
-                    message = e.localizedMessage ?: "Audio alignment failed. Please try again."
+                    message = e.toUiText(R.string.reader_error_attach_audio_generic)
                 )
             }
         }
@@ -622,8 +709,8 @@ class ReaderViewModel(
 
         if (fullText.isBlank()) {
             _aiCompanionState.value = AiCompanionState.Error(
-                heading = "Gemini Companion",
-                message = "No text content is available in this volume yet."
+                heading = UiText.Res(R.string.ai_companion_title),
+                message = UiText.Res(R.string.reader_error_no_text_in_volume)
             )
             return
         }
@@ -634,16 +721,26 @@ class ReaderViewModel(
         } ?: snapshot.paragraphs.firstOrNull()
         val passageText = activeParagraph?.words?.joinToString(" ") { it.text }.orEmpty()
 
+        val activeLocale = snapshot.preferences.appLanguage.resolveLocale(appContext.resources.configuration)
+        val replyInPersian = activeLocale.language.equals("fa", ignoreCase = true) ||
+            containsPersianOrArabic(fullText) ||
+            containsPersianOrArabic(customQuestion)
+        val languageDirective = if (replyInPersian) {
+            " Respond naturally in Persian (فارسی)."
+        } else {
+            ""
+        }
+
         val (heading, prompt) = when (action) {
-            AiCompanionAction.SUMMARY -> "Executive Summary" to """
-                You are an insightful literary editor. Summarize the following volume titled "${book.title}" by ${book.author} in 2 crisp, engaging paragraphs followed by a one-sentence core theme. Avoid markdown tables or hashtags; use clean prose.
+            AiCompanionAction.SUMMARY -> UiText.Res(R.string.ai_companion_heading_summary) to """
+                You are an insightful literary editor. Summarize the following volume titled "${book.title}" by ${book.author} in 2 crisp, engaging paragraphs followed by a one-sentence core theme. Avoid markdown tables or hashtags; use clean prose.$languageDirective
 
                 TEXT:
                 $fullText
             """.trimIndent()
 
-            AiCompanionAction.EXPLAIN_PASSAGE -> "Passage Breakdown" to """
-                You are a sharp reading companion. Explain the meaning, tone, and any subtle vocabulary or ideas in the focal passage below within the context of "${book.title}". Keep it clear, concise, and illuminating.
+            AiCompanionAction.EXPLAIN_PASSAGE -> UiText.Res(R.string.ai_companion_heading_explain) to """
+                You are a sharp reading companion. Explain the meaning, tone, and any subtle vocabulary or ideas in the focal passage below within the context of "${book.title}". Keep it clear, concise, and illuminating.$languageDirective
 
                 FOCAL PASSAGE:
                 $passageText
@@ -652,8 +749,8 @@ class ReaderViewModel(
                 ${fullText.take(6_000)}
             """.trimIndent()
 
-            AiCompanionAction.KEY_TAKEAWAYS -> "Key Takeaways" to """
-                Extract 4 to 5 memorable key takeaways or big ideas from "${book.title}" by ${book.author}. Present each as a concise bullet point starting with "• ".
+            AiCompanionAction.KEY_TAKEAWAYS -> UiText.Res(R.string.ai_companion_heading_takeaways) to """
+                Extract 4 to 5 memorable key takeaways or big ideas from "${book.title}" by ${book.author}. Present each as a concise bullet point starting with "• ".$languageDirective
 
                 TEXT:
                 $fullText
@@ -662,8 +759,8 @@ class ReaderViewModel(
             AiCompanionAction.CUSTOM_QUESTION -> {
                 val q = customQuestion.trim()
                 if (q.isEmpty()) return
-                "Answer" to """
-                    Answer the reader's question accurately and concisely based on the text of "${book.title}" by ${book.author}.
+                UiText.Res(R.string.ai_companion_heading_answer) to """
+                    Answer the reader's question accurately and concisely based on the text of "${book.title}" by ${book.author}.$languageDirective
 
                     QUESTION: $q
 
@@ -675,11 +772,25 @@ class ReaderViewModel(
 
         aiJob?.cancel()
         aiJob = viewModelScope.launch {
+            val prefs = preferences.preferencesFlow.first()
+            if (prefs.geminiApiKey.isBlank()) {
+                _aiCompanionState.value = AiCompanionState.Error(
+                    heading = heading,
+                    message = UiText.Res(R.string.ai_api_key_missing_error),
+                    isMissingApiKey = true
+                )
+                return@launch
+            }
+
             _aiCompanionState.value = AiCompanionState.Loading(heading)
             val accumulated = StringBuilder()
             try {
                 withTimeout(60_000L) {
-                    geminiClient.streamReadingInsight(prompt).collect { chunk ->
+                    geminiClient.streamReadingInsight(
+                        prompt = prompt,
+                        apiKey = prefs.geminiApiKey,
+                        model = prefs.geminiModel
+                    ).collect { chunk ->
                         accumulated.append(chunk)
                         _aiCompanionState.value = AiCompanionState.Streaming(
                             heading = heading,
@@ -695,25 +806,73 @@ class ReaderViewModel(
                 } else {
                     _aiCompanionState.value = AiCompanionState.Error(
                         heading = heading,
-                        message = "Gemini returned an empty response."
+                        message = UiText.Res(R.string.reader_error_ai_empty_response)
                     )
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Gemini companion timed out", e)
                 _aiCompanionState.value = AiCompanionState.Error(
                     heading = heading,
-                    message = "Gemini response timed out after 60 seconds. Please try again."
+                    message = UiText.Res(R.string.reader_error_ai_timeout)
                 )
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: GeminiApiKeyMissingException) {
+                _aiCompanionState.value = AiCompanionState.Error(
+                    heading = heading,
+                    message = UiText.Res(R.string.ai_api_key_missing_error),
+                    isMissingApiKey = true
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini companion stream failed", e)
                 _aiCompanionState.value = AiCompanionState.Error(
                     heading = heading,
-                    message = e.localizedMessage ?: "Gemini request failed."
+                    message = e.toUiText(R.string.reader_error_ai_failed)
                 )
             }
         }
+    }
+
+    fun setGeminiApiKey(apiKey: String) {
+        viewModelScope.launch {
+            preferences.setGeminiApiKey(apiKey)
+        }
+    }
+
+    fun setGeminiModel(model: GeminiModelOption) {
+        viewModelScope.launch {
+            preferences.setGeminiModel(model)
+        }
+    }
+
+    fun testGeminiConnection(apiKey: String, model: GeminiModelOption) {
+        val trimmed = apiKey.trim()
+        if (trimmed.isEmpty()) {
+            _geminiConnectionTestState.value = GeminiConnectionTestState.Failure(
+                UiText.Res(R.string.ai_api_key_required_for_test)
+            )
+            return
+        }
+        connectionTestJob?.cancel()
+        connectionTestJob = viewModelScope.launch {
+            _geminiConnectionTestState.value = GeminiConnectionTestState.Testing
+            val result = geminiClient.testConnection(trimmed, model)
+            _geminiConnectionTestState.value = result.fold(
+                onSuccess = { verified ->
+                    GeminiConnectionTestState.Success(verified.model, verified.latencyMs)
+                },
+                onFailure = { error ->
+                    GeminiConnectionTestState.Failure(
+                        error.toUiText(R.string.gemini_connection_test_failed)
+                    )
+                }
+            )
+        }
+    }
+
+    fun resetGeminiConnectionTest() {
+        connectionTestJob?.cancel()
+        _geminiConnectionTestState.value = GeminiConnectionTestState.Idle
     }
 
     fun togglePlayPause() {
@@ -749,7 +908,7 @@ class ReaderViewModel(
     fun updateVisibleReadingWord(wordIndex: Int) {
         val current = uiState.value
         val book = current.book ?: return
-        if (book.hasAudio) return
+        if (book.hasAudio || current.playback.isSpeechMode) return
         val maxIdx = (current.words.size - 1).coerceAtLeast(0)
         val clamped = wordIndex.coerceIn(0, maxIdx)
         recordSilentWordAdvance(clamped, current.playback.isPlaying)
@@ -769,7 +928,7 @@ class ReaderViewModel(
     fun selectReadingWord(wordIndex: Int) {
         val current = uiState.value
         val book = current.book ?: return
-        if (book.hasAudio) {
+        if (book.hasAudio || current.playback.isSpeechMode) {
             seekToWord(wordIndex)
             return
         }
@@ -788,7 +947,7 @@ class ReaderViewModel(
         val current = uiState.value
         val book = current.book ?: return
         textSaveDebounceJob?.cancel()
-        if (book.hasAudio) {
+        if (book.hasAudio || current.playback.isSpeechMode) {
             playbackController.persistCurrentProgressNow()
         } else {
             val maxIdx = (current.words.size - 1).coerceAtLeast(0)
@@ -938,6 +1097,90 @@ class ReaderViewModel(
         }
     }
 
+    fun startSpeechPlayback(startWordIndex: Int? = null) {
+        val current = uiState.value
+        val book = current.book ?: return
+        if (current.words.isEmpty()) {
+            _snackbar.value = UiText.Res(R.string.reader_error_no_readable_text)
+            return
+        }
+        val targetWord = startWordIndex ?: if (book.hasAudio || current.playback.isSpeechMode) {
+            current.playback.activeWordIndex
+        } else {
+            _textActiveWordIndex.value ?: book.lastWordIndex
+        }
+        playbackController.startSpeechSynthesis(
+            book = book,
+            words = current.words,
+            startWordIndex = targetWord,
+            playbackSpeed = current.preferences.playbackSpeed
+        )
+    }
+
+    fun setUseSpeechSynthesis(useSpeech: Boolean) {
+        val current = uiState.value
+        val book = current.book ?: return
+        playbackController.setUseSpeechSynthesis(
+            book = book,
+            words = current.words,
+            useSpeech = useSpeech,
+            playbackSpeed = current.preferences.playbackSpeed
+        )
+    }
+
+    fun selectTtsEngine(enginePackage: String) {
+        viewModelScope.launch { preferences.setTtsEnginePackage(enginePackage) }
+    }
+
+    fun selectSystemVoice(voiceName: String) {
+        viewModelScope.launch { preferences.selectSystemVoice(voiceName) }
+    }
+
+    fun setTtsPitch(pitch: Float) {
+        val rounded = (Math.round(pitch * 20f) / 20f).coerceIn(0.6f, 1.6f)
+        viewModelScope.launch { preferences.setTtsPitch(rounded) }
+    }
+
+    fun selectCustomVoice(customVoiceId: String) {
+        viewModelScope.launch { preferences.selectCustomVoice(customVoiceId) }
+    }
+
+    fun saveCustomVoice(profile: CustomVoiceProfile) {
+        viewModelScope.launch { preferences.upsertCustomVoice(profile, selectAfterSave = true) }
+    }
+
+    fun deleteCustomVoice(customVoiceId: String) {
+        viewModelScope.launch { preferences.deleteCustomVoice(customVoiceId) }
+    }
+
+    fun previewVoice(
+        sampleText: String,
+        enginePackage: String,
+        voiceName: String,
+        pitch: Float,
+        speedMultiplier: Float
+    ) {
+        playbackController.previewVoice(
+            sampleText = sampleText,
+            enginePackage = enginePackage,
+            voiceName = voiceName,
+            pitch = pitch,
+            speedMultiplier = speedMultiplier
+        )
+    }
+
+    fun stopVoicePreview() {
+        playbackController.stopVoicePreview()
+    }
+
+    fun refreshTtsCatalog() {
+        playbackController.refreshTtsCatalog()
+    }
+
+    fun dismissPersianTtsUnavailablePrompt() {
+        playbackController.consumePersianTtsUnavailablePrompt()
+    }
+
     fun setAppThemePalette(palette: AppThemePalette) {
         viewModelScope.launch { preferences.setAppThemePalette(palette) }
     }
@@ -986,6 +1229,10 @@ class ReaderViewModel(
         viewModelScope.launch { preferences.setAutoScrollEnabled(enabled) }
     }
 
+    fun setCadenceHapticMode(mode: com.example.data.preferences.CadenceHapticMode) {
+        viewModelScope.launch { preferences.setCadenceHapticMode(mode) }
+    }
+
     fun setSleepTimer(option: SleepTimerOption) {
         playbackController.setSleepTimer(option)
     }
@@ -1008,34 +1255,184 @@ class ReaderViewModel(
                     isBookmarkOnly = true
                 )
             )
-            _snackbar.value = "Bookmark saved"
+            _snackbar.value = UiText.Res(R.string.reader_snackbar_bookmark_saved)
         }
     }
 
     fun saveHighlightedPassage(
         wordIndex: Int,
+        endWordIndex: Int? = null,
         excerptText: String,
         note: String,
-        snackbarLabel: String = "Passage clipped to Vault"
+        snackbarLabel: String = "",
+        alreadyHighlightedLabel: String = ""
     ) {
+        val savedSnackbar = if (snackbarLabel.isNotBlank()) {
+            UiText.Plain(snackbarLabel)
+        } else {
+            UiText.Res(R.string.popover_highlighted)
+        }
+        val duplicateSnackbar = if (alreadyHighlightedLabel.isNotBlank()) {
+            UiText.Plain(alreadyHighlightedLabel)
+        } else {
+            UiText.Res(R.string.popover_already_highlighted_msg)
+        }
         val current = uiState.value
         val book = current.book ?: return
-        val timestampMs = current.words.getOrNull(wordIndex)?.startMs ?: current.playback.currentPositionMs
-        viewModelScope.launch {
-            repository.savePassage(
-                SavedPassageEntity(
-                    bookId = book.id,
-                    bookTitle = book.title,
-                    bookAccentHex = book.accentColorHex,
-                    wordIndex = wordIndex,
-                    timestampMs = timestampMs,
-                    excerptText = excerptText.trim(),
-                    note = note.trim(),
-                    isBookmarkOnly = false
+        val words = current.words
+        val trimmedNote = note.trim()
+
+        if (words.isEmpty()) {
+            val timestampMs = current.playback.currentPositionMs
+            viewModelScope.launch {
+                repository.savePassage(
+                    SavedPassageEntity(
+                        bookId = book.id,
+                        bookTitle = book.title,
+                        bookAccentHex = book.accentColorHex,
+                        wordIndex = wordIndex,
+                        timestampMs = timestampMs,
+                        excerptText = excerptText.trim(),
+                        note = trimmedNote,
+                        isBookmarkOnly = false
+                    )
                 )
-            )
-            _snackbar.value = snackbarLabel
+                _snackbar.value = savedSnackbar
+            }
+            return
         }
+
+        val maxIdx = words.lastIndex
+        val safeStart = wordIndex.coerceIn(0, maxIdx)
+        val tokenCount = excerptText.trim()
+            .split(Regex("\\s+"))
+            .count { it.isNotEmpty() }
+            .coerceAtLeast(1)
+        val safeEnd = (endWordIndex ?: (safeStart + tokenCount - 1)).coerceIn(safeStart, maxIdx)
+
+        val existingHighlights = current.bookmarks
+            .filter { !it.isBookmarkOnly && it.excerptText.isNotBlank() }
+            .mapNotNull { passage ->
+                computeHighlightWordRange(passage, words)?.let { passage to it }
+            }
+
+        val highlightedWordIndices = HashSet<Int>()
+        existingHighlights.forEach { (_, range) ->
+            for (idx in range) highlightedWordIndices.add(idx)
+        }
+
+        val uncoveredIndices = (safeStart..safeEnd).filter { it !in highlightedWordIndices }
+        if (uncoveredIndices.isEmpty()) {
+            if (trimmedNote.isNotEmpty()) {
+                val overlapping = existingHighlights.firstOrNull { (_, range) ->
+                    safeStart <= range.last && safeEnd >= range.first
+                }?.first
+                if (overlapping != null) {
+                    val updatedNote = if (overlapping.note.isBlank()) {
+                        trimmedNote
+                    } else if (overlapping.note == trimmedNote) {
+                        overlapping.note
+                    } else {
+                        "${overlapping.note}\n$trimmedNote"
+                    }
+                    viewModelScope.launch {
+                        repository.savePassage(overlapping.copy(note = updatedNote))
+                        _snackbar.value = savedSnackbar
+                    }
+                    return
+                }
+            }
+            _snackbar.value = duplicateSnackbar
+            return
+        }
+
+        val segmentsToSave = if (uncoveredIndices.size == (safeEnd - safeStart + 1)) {
+            listOf(safeStart..safeEnd)
+        } else {
+            groupContiguousIndices(uncoveredIndices)
+        }
+
+        viewModelScope.launch {
+            segmentsToSave.forEachIndexed { idx, segment ->
+                val segmentText = words.subList(segment.first, (segment.last + 1).coerceAtMost(words.size))
+                    .joinToString(" ") { it.text }
+                    .ifBlank { excerptText.trim() }
+                val timestampMs = words.getOrNull(segment.first)?.startMs ?: current.playback.currentPositionMs
+                repository.savePassage(
+                    SavedPassageEntity(
+                        bookId = book.id,
+                        bookTitle = book.title,
+                        bookAccentHex = book.accentColorHex,
+                        wordIndex = segment.first,
+                        timestampMs = timestampMs,
+                        excerptText = segmentText,
+                        note = if (idx == 0) trimmedNote else "",
+                        isBookmarkOnly = false
+                    )
+                )
+            }
+            _snackbar.value = savedSnackbar
+        }
+    }
+
+    private fun groupContiguousIndices(sortedIndices: List<Int>): List<IntRange> {
+        if (sortedIndices.isEmpty()) return emptyList()
+        val result = mutableListOf<IntRange>()
+        var segStart = sortedIndices.first()
+        var segEnd = segStart
+        for (i in 1 until sortedIndices.size) {
+            val value = sortedIndices[i]
+            if (value == segEnd + 1) {
+                segEnd = value
+            } else {
+                result.add(segStart..segEnd)
+                segStart = value
+                segEnd = value
+            }
+        }
+        result.add(segStart..segEnd)
+        return result
+    }
+
+    private fun computeHighlightWordRange(
+        passage: SavedPassageEntity,
+        words: List<SyncedWordEntity>
+    ): IntRange? {
+        if (words.isEmpty()) return null
+        val tokens = passage.excerptText.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return null
+        val anchorIdx = passage.wordIndex.coerceIn(0, words.lastIndex)
+        val firstToken = tokens.first()
+        val matchedStart = if (words.getOrNull(anchorIdx)?.text == firstToken) {
+            anchorIdx
+        } else {
+            val searchLow = (anchorIdx - 30).coerceAtLeast(0)
+            val searchHigh = (anchorIdx + 10).coerceAtMost(words.lastIndex)
+            (searchLow..searchHigh).lastOrNull { idx ->
+                words[idx].text == firstToken
+            } ?: anchorIdx
+        }
+        return matchedStart..(matchedStart + tokens.size - 1).coerceAtMost(words.lastIndex)
+    }
+
+    private fun mergeDisjointHighlightRanges(ranges: List<IntRange>): List<IntRange> {
+        if (ranges.size <= 1) return ranges
+        val sorted = ranges.sortedWith(compareBy<IntRange> { it.first }.thenBy { it.last })
+        val merged = mutableListOf<IntRange>()
+        var current = sorted.first()
+        for (i in 1 until sorted.size) {
+            val next = sorted[i]
+            if (next.first <= current.last) {
+                current = current.first..maxOf(current.last, next.last)
+            } else {
+                merged.add(current)
+                current = next
+            }
+        }
+        merged.add(current)
+        return merged
     }
 
     fun deleteSavedPassage(passageId: Long) {
@@ -1044,8 +1441,85 @@ class ReaderViewModel(
         }
     }
 
+    fun removeHighlightInRange(
+        startWordIndex: Int,
+        endWordIndex: Int,
+        removedLabel: String = ""
+    ) {
+        val removedSnackbar = if (removedLabel.isNotBlank()) {
+            UiText.Plain(removedLabel)
+        } else {
+            UiText.Res(R.string.popover_highlight_removed)
+        }
+        val current = uiState.value
+        val words = current.words
+        val existingHighlights = current.bookmarks
+            .filter { !it.isBookmarkOnly && it.excerptText.isNotBlank() }
+
+        if (existingHighlights.isEmpty()) return
+
+        if (words.isEmpty()) {
+            val matching = existingHighlights.filter { it.wordIndex in startWordIndex..endWordIndex }
+            if (matching.isEmpty()) return
+            viewModelScope.launch {
+                matching.forEach { repository.deleteSavedPassage(it.id) }
+                _snackbar.value = removedSnackbar
+            }
+            return
+        }
+
+        val maxIdx = words.lastIndex
+        val safeStart = startWordIndex.coerceIn(0, maxIdx)
+        val safeEnd = endWordIndex.coerceIn(safeStart, maxIdx)
+
+        val overlapping = existingHighlights.mapNotNull { passage ->
+            val range = computeHighlightWordRange(passage, words) ?: return@mapNotNull null
+            if (range.first <= safeEnd && range.last >= safeStart) passage to range else null
+        }
+        if (overlapping.isEmpty()) return
+
+        viewModelScope.launch {
+            overlapping.forEach { (passage, range) ->
+                val remaining = range.filter { it !in safeStart..safeEnd }
+                if (remaining.isEmpty()) {
+                    repository.deleteSavedPassage(passage.id)
+                } else {
+                    val segments = groupContiguousIndices(remaining)
+                    segments.forEachIndexed { segIdx, seg ->
+                        val segmentText = words.subList(seg.first, (seg.last + 1).coerceAtMost(words.size))
+                            .joinToString(" ") { it.text }
+                        val segmentTs = words.getOrNull(seg.first)?.startMs ?: passage.timestampMs
+                        if (segIdx == 0) {
+                            repository.savePassage(
+                                passage.copy(
+                                    wordIndex = seg.first,
+                                    timestampMs = segmentTs,
+                                    excerptText = segmentText
+                                )
+                            )
+                        } else {
+                            repository.savePassage(
+                                SavedPassageEntity(
+                                    bookId = passage.bookId,
+                                    bookTitle = passage.bookTitle,
+                                    bookAccentHex = passage.bookAccentHex,
+                                    wordIndex = seg.first,
+                                    timestampMs = segmentTs,
+                                    excerptText = segmentText,
+                                    note = "",
+                                    isBookmarkOnly = false
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            _snackbar.value = removedSnackbar
+        }
+    }
+
     fun showSnackbar(message: String) {
-        _snackbar.value = message
+        _snackbar.value = UiText.Plain(message)
     }
 
     private fun findSentenceBounds(words: List<SyncedWordEntity>, centerIndex: Int): Pair<Int, Int> {
@@ -1102,8 +1576,12 @@ class ReaderViewModel(
 
     private fun ensureBookLoadedInController() {
         val book = uiState.value.book ?: return
+        val activeState = playbackController.state.value
+        if (activeState.activeBook?.id == book.id && activeState.playback.isSpeechMode) {
+            return
+        }
         if (!book.hasAudio) return
-        if (playbackController.state.value.activeBook?.id != book.id) {
+        if (activeState.activeBook?.id != book.id) {
             playbackController.attachOrLoadBook(
                 book = book,
                 words = uiState.value.words,

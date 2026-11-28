@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,10 +60,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,21 +90,26 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.preferences.GeminiModelOption
 import com.example.network.TranscriptionStage
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.FrostedGlassDefaults
 import com.example.ui.components.FrostedGlassSurface
+import com.example.ui.components.GeminiAiSettingsSheet
 import com.example.ui.components.LiquidGradientButtonBox
 import com.example.ui.components.formatDurationMs
 import com.example.ui.components.formatFileSize
 import com.example.ui.components.formatLocalizedNumber
 import com.example.ui.components.frostedGlass
+import com.example.ui.components.localizedShortName
 import com.example.ui.theme.AtelierCoverPalettes
 import com.example.ui.theme.CoverPalette
 import com.example.ui.theme.LocalActiveLocale
 import com.example.ui.theme.LocalAppThemeSpec
 import com.example.ui.theme.LocalIsPersianLocale
+import com.example.util.asString
 import com.example.viewmodel.ImportFormState
 import com.example.viewmodel.ImportMode
 import com.example.viewmodel.ImportProcessState
@@ -117,9 +127,11 @@ fun ImportScreen(
     modifier: Modifier = Modifier
 ) {
     val form = uiState.form
+    val prefs = uiState.preferences
     val isBusy = form.processState is ImportProcessState.Running ||
         form.isCopyingAudio ||
         form.isExtractingPdf
+    var showAiSettingsSheet by remember { mutableStateOf(false) }
 
     val bottomClearance by animateDpAsState(
         targetValue = if (hasMiniPlayer) 196.dp else 118.dp,
@@ -171,6 +183,13 @@ fun ImportScreen(
                 onSelectMode = viewModel::selectMode
             )
 
+            StudioAiEngineCard(
+                geminiApiKeySet = prefs.geminiApiKey.isNotBlank(),
+                currentModel = prefs.geminiModel,
+                enabled = !isBusy,
+                onClick = { showAiSettingsSheet = true }
+            )
+
             AnimatedVisibility(visible = form.mode != ImportMode.PDF_TEXT) {
                 AudioGlassDropzoneCard(
                     form = form,
@@ -205,7 +224,10 @@ fun ImportScreen(
 
             val processState = form.processState
             if (processState is ImportProcessState.Running) {
-                LiquidWaveProcessingCard(stage = processState.stage)
+                LiquidWaveProcessingCard(
+                    stage = processState.stage,
+                    model = prefs.geminiModel
+                )
             }
 
             if (processState is ImportProcessState.Error) {
@@ -216,23 +238,42 @@ fun ImportScreen(
                         .fillMaxWidth()
                         .testTag("import_error_card")
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Text(
-                            text = processState.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = processState.message.asString(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (processState.isMissingApiKey) {
+                            TextButton(
+                                onClick = { showAiSettingsSheet = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("import_configure_api_key_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Key,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.ai_api_key_configure_cta))
+                            }
+                        }
                     }
                 }
             }
@@ -286,6 +327,103 @@ fun ImportScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    if (showAiSettingsSheet) {
+        val connectionTestState by viewModel.geminiConnectionTestState.collectAsStateWithLifecycle()
+        GeminiAiSettingsSheet(
+            currentApiKey = prefs.geminiApiKey,
+            currentModel = prefs.geminiModel,
+            connectionTestState = connectionTestState,
+            onSaveApiKey = viewModel::setGeminiApiKey,
+            onSelectModel = viewModel::setGeminiModel,
+            onTestConnection = viewModel::testGeminiConnection,
+            onResetConnectionTest = viewModel::resetGeminiConnectionTest,
+            onDismiss = { showAiSettingsSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun StudioAiEngineCard(
+    geminiApiKeySet: Boolean,
+    currentModel: GeminiModelOption,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val themeSpec = LocalAppThemeSpec.current
+    FrostedGlassSurface(
+        shape = RoundedCornerShape(22.dp),
+        style = FrostedGlassDefaults.card(
+            accentBorderTint = if (geminiApiKeySet) themeSpec.secondary else themeSpec.tertiary
+        ),
+        onClick = if (enabled) onClick else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("import_ai_settings_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(themeSpec.tertiary.copy(alpha = 0.20f))
+                    .border(1.dp, themeSpec.tertiary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Key,
+                    contentDescription = stringResource(R.string.ai_settings_button_cd),
+                    tint = themeSpec.tertiary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.ai_settings_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${currentModel.localizedShortName()} • ${stringResource(R.string.import_gemini_badge)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = if (geminiApiKeySet) themeSpec.secondary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer,
+                border = BorderStroke(
+                    1.dp,
+                    if (geminiApiKeySet) themeSpec.secondary.copy(alpha = 0.50f) else MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                )
+            ) {
+                Text(
+                    text = stringResource(
+                        if (geminiApiKeySet) R.string.ai_api_key_saved_badge
+                        else R.string.ai_api_key_missing_badge
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (geminiApiKeySet) themeSpec.secondary else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
             }
         }
     }
@@ -889,8 +1027,10 @@ private fun AudioGlassDropzoneCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val activeLocale = LocalActiveLocale.current
+                    val isPersianLocale = LocalIsPersianLocale.current
                     Text(
-                        text = "${formatDurationMs(audio.durationMs)} • ${formatFileSize(audio.sizeBytes)}",
+                        text = "${formatDurationMs(audio.durationMs, activeLocale)} • ${formatFileSize(audio.sizeBytes, isPersianLocale, activeLocale)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = themeSpec.secondary
                     )
@@ -1303,7 +1443,7 @@ private fun EditionGlassMetadataCard(
                         if (selected) {
                             Icon(
                                 imageVector = Icons.Rounded.Check,
-                                contentDescription = palette.name,
+                                contentDescription = stringResource(palette.nameRes),
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1316,7 +1456,10 @@ private fun EditionGlassMetadataCard(
 }
 
 @Composable
-private fun LiquidWaveProcessingCard(stage: TranscriptionStage) {
+private fun LiquidWaveProcessingCard(
+    stage: TranscriptionStage,
+    model: GeminiModelOption
+) {
     val themeSpec = LocalAppThemeSpec.current
     val label = when (stage) {
         TranscriptionStage.PREPARING -> stringResource(R.string.import_status_preparing)
@@ -1385,7 +1528,7 @@ private fun LiquidWaveProcessingCard(stage: TranscriptionStage) {
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = stringResource(R.string.import_gemini_engine_footer),
+                    text = stringResource(R.string.import_gemini_engine_footer, model.localizedShortName()),
                     style = MaterialTheme.typography.labelSmall,
                     color = themeSpec.secondary
                 )

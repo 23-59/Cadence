@@ -1,30 +1,43 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.local.BookEntity
 import com.example.data.local.BookSourceType
 import com.example.data.local.TextWordTokenizer
 import com.example.data.pdf.PdfExtractionResult
+import com.example.data.preferences.GeminiModelOption
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.CadenceRepository
 import com.example.data.repository.PickedAudioMeta
+import com.example.network.GeminiApiKeyMissingException
+import com.example.network.GeminiConnectionTestState
 import com.example.network.GeminiTranscriptionClient
 import com.example.network.TranscriptionStage
-import com.example.ui.theme.CoverPalette
 import com.example.ui.theme.AtelierCoverPalettes
+import com.example.ui.theme.CoverPalette
+import com.example.util.UiText
+import com.example.util.resolveLocale
+import com.example.util.toUiText
+import com.example.util.withAppLocale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
 
 private const val TAG = "ImportViewModel"
 
@@ -38,7 +51,10 @@ sealed interface ImportProcessState {
     data object Idle : ImportProcessState
     data class Running(val stage: TranscriptionStage) : ImportProcessState
     data class Success(val createdBookId: Long) : ImportProcessState
-    data class Error(val message: String) : ImportProcessState
+    data class Error(
+        val message: UiText,
+        val isMissingApiKey: Boolean = false
+    ) : ImportProcessState
 }
 
 data class ImportFormState(
@@ -67,6 +83,7 @@ data class ImportUiState(
 )
 
 class ImportViewModel(
+    private val appContext: Context,
     private val repository: CadenceRepository,
     private val preferencesRepository: UserPreferencesRepository,
     private val geminiClient: GeminiTranscriptionClient
@@ -142,7 +159,7 @@ class ImportViewModel(
                     it.copy(
                         isExtractingPdf = false,
                         processState = ImportProcessState.Error(
-                            e.localizedMessage ?: "Failed to read the selected PDF file."
+                            e.toUiText(R.string.import_error_pdf_read)
                         )
                     )
                 }
@@ -154,12 +171,26 @@ class ImportViewModel(
         val pdf = _form.value.pickedPdf ?: return
 
         viewModelScope.launch {
+            val prefs = preferencesRepository.preferencesFlow.first()
+            if (prefs.geminiApiKey.isBlank()) {
+                _form.update {
+                    it.copy(
+                        processState = ImportProcessState.Error(
+                            message = UiText.Res(R.string.ai_api_key_missing_error),
+                            isMissingApiKey = true
+                        )
+                    )
+                }
+                return@launch
+            }
             _form.update {
                 it.copy(processState = ImportProcessState.Running(TranscriptionStage.PREPARING))
             }
             try {
                 val result = geminiClient.extractTextFromPdf(
                     pdfFile = pdf.tempPdfFile,
+                    apiKey = prefs.geminiApiKey,
+                    model = prefs.geminiModel,
                     onStage = { stage ->
                         _form.update {
                             it.copy(processState = ImportProcessState.Running(stage))
@@ -181,7 +212,8 @@ class ImportViewModel(
                         _form.update {
                             it.copy(
                                 processState = ImportProcessState.Error(
-                                    err.localizedMessage ?: "Gemini could not extract text from this PDF."
+                                    message = err.toUiText(R.string.gemini_error_pdf_ocr_failed),
+                                    isMissingApiKey = err is GeminiApiKeyMissingException
                                 )
                             )
                         }
@@ -192,7 +224,7 @@ class ImportViewModel(
                 _form.update {
                     it.copy(
                         processState = ImportProcessState.Error(
-                            "PDF extraction timed out after 60 seconds. Please try again."
+                            UiText.Res(R.string.import_error_pdf_ocr_timeout)
                         )
                     )
                 }
@@ -203,7 +235,7 @@ class ImportViewModel(
                 _form.update {
                     it.copy(
                         processState = ImportProcessState.Error(
-                            e.localizedMessage ?: "PDF extraction failed. Please try again."
+                            e.toUiText(R.string.import_error_pdf_ocr_failed)
                         )
                     )
                 }
@@ -238,7 +270,7 @@ class ImportViewModel(
                     it.copy(
                         isCopyingAudio = false,
                         processState = ImportProcessState.Error(
-                            e.localizedMessage ?: "Failed to load selected audio file."
+                            e.toUiText(R.string.import_error_audio_load)
                         )
                     )
                 }
@@ -264,7 +296,7 @@ class ImportViewModel(
                 _form.update {
                     it.copy(
                         processState = ImportProcessState.Error(
-                            e.localizedMessage ?: "Could not read selected text file."
+                            e.toUiText(R.string.import_error_text_read)
                         )
                     )
                 }
@@ -297,7 +329,7 @@ class ImportViewModel(
             _form.update {
                 it.copy(
                     processState = ImportProcessState.Error(
-                        "Import a PDF / .txt file or paste prose to save to your shelf."
+                        UiText.Res(R.string.import_error_pdf_empty_select)
                     )
                 )
             }
@@ -312,24 +344,41 @@ class ImportViewModel(
                     _form.update {
                         it.copy(
                             processState = ImportProcessState.Error(
-                                "No readable words were found in the provided text."
+                                UiText.Res(R.string.import_error_no_readable_words)
                             )
                         )
                     }
                     return@launch
                 }
 
+                val prefs = preferencesRepository.preferencesFlow.first()
+                val localizedContext = appContext.withAppLocale(prefs.appLanguage)
+                val locale = prefs.appLanguage.resolveLocale(appContext.resources.configuration)
+                val intFormat = NumberFormat.getIntegerInstance(locale)
+
                 val pdfName = form.pickedPdf?.displayName?.substringBeforeLast('.')
                 val finalTitle = form.title.trim()
                     .ifBlank { pdfName.orEmpty() }
-                    .ifBlank { "Untitled Volume" }
+                    .ifBlank { localizedContext.getString(R.string.import_default_untitled_volume) }
                 val finalAuthor = form.author.trim().ifBlank {
-                    if (form.pickedPdf != null) "PDF Folio" else "Personal Manuscript"
+                    if (form.pickedPdf != null) {
+                        localizedContext.getString(R.string.import_default_pdf_author)
+                    } else {
+                        localizedContext.getString(R.string.import_default_manuscript_author)
+                    }
                 }
+                val formattedWords = intFormat.format(words.size)
                 val subtitle = if (form.pickedPdf != null) {
-                    "PDF • ${form.pickedPdf.pageCount} pages • ${words.size} words"
+                    localizedContext.getString(
+                        R.string.import_subtitle_pdf,
+                        intFormat.format(form.pickedPdf.pageCount),
+                        formattedWords
+                    )
                 } else {
-                    "Manuscript • ${words.size} words"
+                    localizedContext.getString(
+                        R.string.import_subtitle_manuscript,
+                        formattedWords
+                    )
                 }
 
                 val book = BookEntity(
@@ -359,7 +408,7 @@ class ImportViewModel(
                 _form.update {
                     it.copy(
                         processState = ImportProcessState.Error(
-                            e.localizedMessage ?: "Failed to save volume to shelf."
+                            e.toUiText(R.string.import_error_save_failed)
                         )
                     )
                 }
@@ -375,7 +424,7 @@ class ImportViewModel(
             _form.update {
                 it.copy(
                     processState = ImportProcessState.Error(
-                        "Please select an audio track first."
+                        UiText.Res(R.string.import_error_select_audio_first)
                     )
                 )
             }
@@ -385,7 +434,7 @@ class ImportViewModel(
             _form.update {
                 it.copy(
                     processState = ImportProcessState.Error(
-                        "Please import a PDF/.txt file or paste text to align with your audio."
+                        UiText.Res(R.string.import_error_missing_text_for_sync)
                     )
                 )
             }
@@ -393,6 +442,18 @@ class ImportViewModel(
         }
 
         viewModelScope.launch {
+            val prefs = preferencesRepository.preferencesFlow.first()
+            if (prefs.geminiApiKey.isBlank()) {
+                _form.update {
+                    it.copy(
+                        processState = ImportProcessState.Error(
+                            message = UiText.Res(R.string.ai_api_key_missing_error),
+                            isMissingApiKey = true
+                        )
+                    )
+                }
+                return@launch
+            }
             _form.update { it.copy(processState = ImportProcessState.Running(TranscriptionStage.PREPARING)) }
             try {
                 val result = geminiClient.transcribeAndSyncAudio(
@@ -402,6 +463,8 @@ class ImportViewModel(
                         form.providedText
                     } else null,
                     durationMs = audio.durationMs,
+                    apiKey = prefs.geminiApiKey,
+                    model = prefs.geminiModel,
                     onStage = { stage ->
                         _form.update { it.copy(processState = ImportProcessState.Running(stage)) }
                     }
@@ -410,10 +473,15 @@ class ImportViewModel(
                 result.fold(
                     onSuccess = { transcription ->
                         _form.update { it.copy(processState = ImportProcessState.Running(TranscriptionStage.SAVING)) }
+                        val localizedContext = appContext.withAppLocale(prefs.appLanguage)
+                        val locale = prefs.appLanguage.resolveLocale(appContext.resources.configuration)
+                        val formattedWords = NumberFormat.getIntegerInstance(locale).format(transcription.words.size)
+
                         val finalTitle = form.title.trim()
                             .ifBlank { transcription.suggestedTitle }
                             .ifBlank { audio.displayName.substringBeforeLast('.') }
-                        val finalAuthor = form.author.trim().ifBlank { "Studio Narration" }
+                        val finalAuthor = form.author.trim()
+                            .ifBlank { localizedContext.getString(R.string.import_default_audio_author) }
                         val sourceType = if (form.mode == ImportMode.AUTO_TRANSCRIBE) {
                             BookSourceType.AI_TRANSCRIBED
                         } else {
@@ -423,9 +491,9 @@ class ImportViewModel(
                             title = finalTitle,
                             author = finalAuthor,
                             subtitle = if (sourceType == BookSourceType.AI_TRANSCRIBED) {
-                                "Gemini Transcribed • ${transcription.words.size} words"
+                                localizedContext.getString(R.string.import_subtitle_gemini_transcribed, formattedWords)
                             } else {
-                                "Voice Synced • ${transcription.words.size} words"
+                                localizedContext.getString(R.string.import_subtitle_voice_synced, formattedWords)
                             },
                             coverDrawableName = null,
                             customCoverPath = form.customCoverPath,
@@ -448,7 +516,8 @@ class ImportViewModel(
                         _form.update {
                             it.copy(
                                 processState = ImportProcessState.Error(
-                                    error.localizedMessage ?: "Audio transcription failed."
+                                    message = error.toUiText(R.string.import_error_transcription_failed),
+                                    isMissingApiKey = error is GeminiApiKeyMissingException
                                 )
                             )
                         }
@@ -459,7 +528,7 @@ class ImportViewModel(
                 _form.update {
                     it.copy(
                         processState = ImportProcessState.Error(
-                            "Transcription timed out after 60 seconds. Try a shorter clip."
+                            UiText.Res(R.string.import_error_transcription_timeout)
                         )
                     )
                 }
@@ -470,7 +539,7 @@ class ImportViewModel(
                 _form.update {
                     it.copy(
                         processState = ImportProcessState.Error(
-                            e.localizedMessage ?: "Transcription failed. Please try again."
+                            e.toUiText(R.string.import_error_transcription_generic)
                         )
                     )
                 }
@@ -480,5 +549,54 @@ class ImportViewModel(
 
     fun consumeSuccess() {
         _form.update { it.copy(processState = ImportProcessState.Idle) }
+    }
+
+    fun setGeminiApiKey(apiKey: String) {
+        viewModelScope.launch {
+            preferencesRepository.setGeminiApiKey(apiKey)
+            if (apiKey.isNotBlank() && (_form.value.processState as? ImportProcessState.Error)?.isMissingApiKey == true) {
+                _form.update { it.copy(processState = ImportProcessState.Idle) }
+            }
+        }
+    }
+
+    private val _geminiConnectionTestState = MutableStateFlow<GeminiConnectionTestState>(GeminiConnectionTestState.Idle)
+    val geminiConnectionTestState: StateFlow<GeminiConnectionTestState> = _geminiConnectionTestState.asStateFlow()
+    private var connectionTestJob: Job? = null
+
+    fun setGeminiModel(model: GeminiModelOption) {
+        viewModelScope.launch {
+            preferencesRepository.setGeminiModel(model)
+        }
+    }
+
+    fun testGeminiConnection(apiKey: String, model: GeminiModelOption) {
+        val trimmed = apiKey.trim()
+        if (trimmed.isEmpty()) {
+            _geminiConnectionTestState.value = GeminiConnectionTestState.Failure(
+                UiText.Res(R.string.ai_api_key_required_for_test)
+            )
+            return
+        }
+        connectionTestJob?.cancel()
+        connectionTestJob = viewModelScope.launch {
+            _geminiConnectionTestState.value = GeminiConnectionTestState.Testing
+            val result = geminiClient.testConnection(trimmed, model)
+            _geminiConnectionTestState.value = result.fold(
+                onSuccess = { verified ->
+                    GeminiConnectionTestState.Success(verified.model, verified.latencyMs)
+                },
+                onFailure = { error ->
+                    GeminiConnectionTestState.Failure(
+                        error.toUiText(R.string.gemini_connection_test_failed)
+                    )
+                }
+            )
+        }
+    }
+
+    fun resetGeminiConnectionTest() {
+        connectionTestJob?.cancel()
+        _geminiConnectionTestState.value = GeminiConnectionTestState.Idle
     }
 }

@@ -4,7 +4,9 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.util.Log
+import com.example.R
 import com.example.data.local.SyncedWordEntity
+import com.example.util.UiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,8 +24,11 @@ data class PlaybackSnapshot(
     val activeWordIndex: Int = 0,
     val playbackSpeed: Float = 1.0f,
     val hasAudio: Boolean = false,
-    val errorMessage: String? = null
-)
+    val isSpeechMode: Boolean = false,
+    val errorMessage: UiText? = null
+) {
+    val hasActiveVoiceOrAudio: Boolean get() = hasAudio || isSpeechMode
+}
 
 class AudioSyncEngine(
     private val scope: CoroutineScope,
@@ -102,8 +107,10 @@ class AudioSyncEngine(
             applyMediaPlayerSpeed(mp, speed)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to prepare MediaPlayer for $path", e)
+            val detail = e.localizedMessage?.takeIf { it.isNotBlank() }?.let { UiText.Plain(it) }
+                ?: UiText.Res(R.string.error_audio_unsupported_format)
             _state.value = _state.value.copy(
-                errorMessage = "Unable to play audio file: ${e.localizedMessage ?: "unsupported format"}"
+                errorMessage = UiText.Res(R.string.error_audio_play_failed, listOf(detail))
             )
         }
     }

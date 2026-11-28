@@ -33,10 +33,10 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.ReadingSessionEntity
+import com.example.ui.components.CadenceAlertDialog
 import com.example.ui.components.FrostedGlassDefaults
 import com.example.ui.components.FrostedGlassSurface
 import com.example.ui.components.WeeklyReadingLineChart
@@ -81,6 +82,7 @@ import com.example.ui.theme.VazirmatnFontFamily
 import com.example.ui.theme.parseHexColor
 import com.example.viewmodel.BookInsightSummary
 import com.example.viewmodel.DailyReadingStat
+import com.example.viewmodel.InsightsAvailabilityState
 import com.example.viewmodel.InsightsUiState
 import com.example.viewmodel.ReadingInsightsSummary
 import com.example.viewmodel.computeAverageWpm
@@ -119,7 +121,7 @@ fun InsightsScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     InsightsTopHeader(
-                        hasSessions = uiState.summary.sessionCount > 0,
+                        hasSessions = uiState.availability.isAvailable && uiState.summary.sessionCount > 0,
                         onBack = onBack,
                         onRequestClear = { showClearDialog = true },
                         modifier = Modifier
@@ -129,76 +131,27 @@ fun InsightsScreen(
                 }
             }
 
-            item(key = "hero_summary") {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    InsightsHeroBentoCard(
-                        summary = uiState.summary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 680.dp)
-                    )
-                }
-            }
-
-            if (uiState.summary.sessionCount == 0) {
-                item(key = "empty_insights") {
+            if (!uiState.availability.isAvailable) {
+                item(key = "locked_insights") {
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        FrostedGlassSurface(
-                            shape = RoundedCornerShape(28.dp),
-                            style = FrostedGlassDefaults.card(),
+                        InsightsLockedCard(
+                            availability = uiState.availability,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .widthIn(max = 680.dp)
-                                .testTag("insights_empty_card")
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(15.dp))
-                                        .background(themeSpec.primary.copy(alpha = 0.22f))
-                                        .border(1.dp, themeSpec.primary.copy(alpha = 0.45f), RoundedCornerShape(15.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Insights,
-                                        contentDescription = null,
-                                        tint = themeSpec.secondary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Text(
-                                    text = stringResource(R.string.insights_empty_title),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(R.string.insights_empty_body),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        )
                     }
                 }
             } else {
-                item(key = "mode_split") {
+                item(key = "hero_summary") {
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        ReadingModeSplitCard(
+                        InsightsHeroBentoCard(
                             summary = uiState.summary,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -207,83 +160,148 @@ fun InsightsScreen(
                     }
                 }
 
-                item(key = "weekly_rhythm") {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        WeeklyReadingRhythmCard(
-                            dailyActivity = uiState.dailyActivity,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 680.dp)
-                        )
-                    }
-                }
-
-                if (uiState.bookBreakdowns.isNotEmpty()) {
-                    item(key = "volumes_heading") {
+                if (uiState.summary.sessionCount == 0) {
+                    item(key = "empty_insights") {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = stringResource(R.string.insights_by_volume_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
+                            FrostedGlassSurface(
+                                shape = RoundedCornerShape(28.dp),
+                                style = FrostedGlassDefaults.card(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .widthIn(max = 680.dp)
-                                    .padding(top = 4.dp)
+                                    .testTag("insights_empty_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(15.dp))
+                                            .background(themeSpec.primary.copy(alpha = 0.22f))
+                                            .border(1.dp, themeSpec.primary.copy(alpha = 0.45f), RoundedCornerShape(15.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Insights,
+                                            contentDescription = null,
+                                            tint = themeSpec.secondary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.insights_empty_title),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.insights_empty_body),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    item(key = "mode_split") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ReadingModeSplitCard(
+                                summary = uiState.summary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 680.dp)
                             )
                         }
                     }
 
-                    items(uiState.bookBreakdowns, key = { "book_${it.bookId}" }) { item ->
+                    item(key = "weekly_rhythm") {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
-                            BookBreakdownCard(
-                                item = item,
-                                onOpenBook = { onOpenBook(item.bookId) },
+                            WeeklyReadingRhythmCard(
+                                dailyActivity = uiState.dailyActivity,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .widthIn(max = 680.dp)
                             )
                         }
                     }
-                }
 
-                if (uiState.recentSessions.isNotEmpty()) {
-                    item(key = "recent_heading") {
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.insights_recent_sessions_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = 680.dp)
-                                    .padding(top = 4.dp)
-                            )
+                    if (uiState.bookBreakdowns.isNotEmpty()) {
+                        item(key = "volumes_heading") {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.insights_by_volume_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 680.dp)
+                                        .padding(top = 4.dp)
+                                )
+                            }
+                        }
+
+                        items(uiState.bookBreakdowns, key = { "book_${it.bookId}" }) { item ->
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                BookBreakdownCard(
+                                    item = item,
+                                    onOpenBook = { onOpenBook(item.bookId) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 680.dp)
+                                )
+                            }
                         }
                     }
 
-                    items(uiState.recentSessions, key = { "session_${it.id}" }) { session ->
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            RecentSessionCard(
-                                session = session,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = 680.dp)
-                            )
+                    if (uiState.recentSessions.isNotEmpty()) {
+                        item(key = "recent_heading") {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.insights_recent_sessions_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 680.dp)
+                                        .padding(top = 4.dp)
+                                )
+                            }
+                        }
+
+                        items(uiState.recentSessions, key = { "session_${it.id}" }) { session ->
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RecentSessionCard(
+                                    session = session,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 680.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -292,7 +310,7 @@ fun InsightsScreen(
     }
 
     if (showClearDialog) {
-        AlertDialog(
+        CadenceAlertDialog(
             onDismissRequest = { showClearDialog = false },
             containerColor = themeSpec.dialogBg,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
@@ -400,6 +418,139 @@ private fun InsightsTopHeader(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InsightsLockedCard(
+    availability: InsightsAvailabilityState,
+    modifier: Modifier = Modifier
+) {
+    val themeSpec = LocalAppThemeSpec.current
+    val isPersian = LocalIsPersianLocale.current
+    val activeLocale = LocalActiveLocale.current
+    val countdown = formatInsightDuration(
+        ms = availability.remainingMs.coerceAtLeast(1_000L),
+        isPersian = isPersian,
+        locale = activeLocale
+    )
+    val percent = (availability.progressFraction * 100f).toInt().coerceIn(0, 99)
+
+    FrostedGlassSurface(
+        shape = RoundedCornerShape(30.dp),
+        style = FrostedGlassDefaults.elevatedCard(accentBorderTint = themeSpec.secondary),
+        modifier = modifier.testTag("insights_locked_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    themeSpec.primary.copy(alpha = 0.28f),
+                                    themeSpec.secondary.copy(alpha = 0.24f)
+                                )
+                            )
+                        )
+                        .border(1.dp, themeSpec.secondary.copy(alpha = 0.5f), RoundedCornerShape(18.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = themeSpec.secondary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = themeSpec.secondary.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, themeSpec.secondary.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = themeSpec.secondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.insights_locked_badge),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = themeSpec.secondary
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.insights_locked_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.insights_locked_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(themeSpec.innerSurface)
+                    .border(1.dp, themeSpec.innerBorder, RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.insights_unlocks_in, countdown),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = themeSpec.secondary
+                    )
+                    Text(
+                        text = "${formatLocalizedNumber(percent, activeLocale)}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = themeSpec.textSecondary
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { availability.progressFraction },
+                    color = themeSpec.secondary,
+                    trackColor = themeSpec.innerBorder,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
                 )
             }
         }

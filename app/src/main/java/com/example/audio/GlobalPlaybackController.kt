@@ -1,9 +1,15 @@
 package com.example.audio
 
+import android.content.Context
+import com.example.R
 import com.example.data.local.BookEntity
 import com.example.data.local.ReadingSessionEntity
 import com.example.data.local.SyncedWordEntity
+import com.example.data.preferences.UserPreferences
+import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.CadenceRepository
+import com.example.ui.theme.containsPersianOrArabic
+import com.example.util.UiText
 import com.example.viewmodel.SleepTimerOption
 import com.example.viewmodel.SleepTimerState
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -26,22 +33,27 @@ data class GlobalPlaybackState(
     val activeWordText: String = "",
     val playback: PlaybackSnapshot = PlaybackSnapshot(),
     val sleepTimer: SleepTimerState = SleepTimerState(),
-    val sleepFinishedNotice: String? = null
+    val sleepFinishedNotice: UiText? = null
 ) {
     val hasActiveAudioSession: Boolean
-        get() = activeBook != null && playback.hasAudio
+        get() = activeBook != null && (playback.hasAudio || playback.isSpeechMode)
 }
 
 class GlobalPlaybackController(
-    private val repository: CadenceRepository
+    context: Context,
+    private val repository: CadenceRepository,
+    private val preferences: UserPreferencesRepository
 ) {
     private val controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _activeBook = MutableStateFlow<BookEntity?>(null)
     private val _words = MutableStateFlow<List<SyncedWordEntity>>(emptyList())
+    private val _isSpeechMode = MutableStateFlow(false)
     private val _sleepTimer = MutableStateFlow(SleepTimerState())
-    private val _sleepNotice = MutableStateFlow<String?>(null)
+    private val _sleepNotice = MutableStateFlow<UiText?>(null)
+    private val _persianTtsUnavailablePrompt = MutableStateFlow(false)
 
+    private var latestPrefs = UserPreferences()
     private var sleepJob: Job? = null
     private var lastSavedWordIndex = -1
 
@@ -61,17 +73,59 @@ class GlobalPlaybackController(
         onBookFinished = {
             if (_sleepTimer.value.option == SleepTimerOption.END_OF_BOOK) {
                 cancelSleepTimer()
-                _sleepNotice.value = "Sleep timer finished — playback paused"
+                _sleepNotice.value = UiText.Res(R.string.sleep_timer_finished_notice)
             }
             finalizePlayingElapsedAndFlush(resetAfter = true)
             persistCurrentProgress()
         }
     )
 
+    private val ttsEngine = TtsSpeechEngine(
+        appContext = context.applicationContext,
+        scope = controllerScope,
+        onBookFinished = {
+            if (_sleepTimer.value.option == SleepTimerOption.END_OF_BOOK) {
+                cancelSleepTimer()
+                _sleepNotice.value = UiText.Res(R.string.sleep_timer_finished_notice)
+            }
+            finalizePlayingElapsedAndFlush(resetAfter = true)
+            persistCurrentProgress()
+        }
+    )
+
+    val ttsCatalogState: StateFlow<TtsCatalogState> = ttsEngine.catalogState
+    val isSpeakingPreview: StateFlow<Boolean> = ttsEngine.isSpeakingPreview
+    val persianTtsUnavailablePrompt: StateFlow<Boolean> = _persianTtsUnavailablePrompt.asStateFlow()
+
+    fun consumePersianTtsUnavailablePrompt() {
+        _persianTtsUnavailablePrompt.value = false
+    }
+
+    private val combinedPlaybackFlow = combine(
+        engine.state,
+        ttsEngine.playbackState,
+        _isSpeechMode
+    ) { audioSnap, ttsSnap, speechMode ->
+        if (speechMode) {
+            PlaybackSnapshot(
+                isPlaying = ttsSnap.isPlaying,
+                currentPositionMs = ttsSnap.currentPositionMs,
+                durationMs = ttsSnap.durationMs,
+                activeWordIndex = ttsSnap.activeWordIndex,
+                playbackSpeed = ttsSnap.playbackSpeed,
+                hasAudio = false,
+                isSpeechMode = true,
+                errorMessage = ttsSnap.errorMessage
+            )
+        } else {
+            audioSnap
+        }
+    }
+
     val state: StateFlow<GlobalPlaybackState> = combine(
         _activeBook,
         _words,
-        engine.state,
+        combinedPlaybackFlow,
         _sleepTimer,
         _sleepNotice
     ) { book, wordList, playback, sleep, notice ->
@@ -91,17 +145,97 @@ class GlobalPlaybackController(
 
     init {
         controllerScope.launch {
-            engine.state.collect { snap ->
+            preferences.preferencesFlow.collect { prefs ->
+                latestPrefs = prefs
+                applyTtsConfigFromPrefs(prefs, restartIfPlaying = _isSpeechMode.value)
+            }
+        }
+
+        controllerScope.launch {
+            combinedPlaybackFlow.collect { snap ->
                 val book = _activeBook.value ?: return@collect
-                if (snap.hasAudio && snap.activeWordIndex != lastSavedWordIndex) {
+                if (snap.hasActiveVoiceOrAudio && snap.activeWordIndex != lastSavedWordIndex) {
                     lastSavedWordIndex = snap.activeWordIndex
-                    repository.updateReadingProgress(book.id, snap.currentPositionMs, snap.activeWordIndex)
+                    saveProgressForSnapshot(book, snap)
                 }
-                if (snap.hasAudio) {
+                if (snap.hasActiveVoiceOrAudio) {
                     trackAudioSessionTick(book, snap)
                 }
             }
         }
+
+        controllerScope.launch {
+            ttsEngine.playbackState.collect { ttsSnap ->
+                if (ttsSnap.isPersianUnavailableError) {
+                    ttsEngine.clearError()
+                    if (_isSpeechMode.value) {
+                        _isSpeechMode.value = false
+                        if (_activeBook.value?.hasAudio != true) {
+                            ttsEngine.releasePlayback()
+                        }
+                    }
+                    _persianTtsUnavailablePrompt.value = true
+                }
+            }
+        }
+    }
+
+    private fun applyTtsConfigFromPrefs(prefs: UserPreferences, restartIfPlaying: Boolean) {
+        val custom = prefs.activeCustomVoice
+        val enginePkg = custom?.enginePackage?.ifBlank { prefs.ttsEnginePackage } ?: prefs.ttsEnginePackage
+        val voiceName = custom?.baseVoiceName ?: prefs.ttsVoiceName
+        val pitch = custom?.pitch ?: prefs.ttsPitch
+        val speedMult = custom?.speedMultiplier ?: 1.0f
+        val effectiveRate = (prefs.playbackSpeed * speedMult).coerceIn(0.4f, 2.8f)
+
+        ttsEngine.updateVoiceConfig(
+            enginePackage = enginePkg,
+            voiceName = voiceName,
+            pitch = pitch,
+            effectiveRate = effectiveRate,
+            uiSpeed = prefs.playbackSpeed,
+            restartIfPlaying = restartIfPlaying
+        )
+    }
+
+    fun refreshTtsCatalog() {
+        ttsEngine.refreshCatalog()
+    }
+
+    fun previewVoice(
+        sampleText: String,
+        enginePackage: String,
+        voiceName: String,
+        pitch: Float,
+        speedMultiplier: Float
+    ) {
+        val catalog = ttsCatalogState.value
+        val textIsPersian = containsPersianOrArabic(sampleText) ||
+            _words.value.take(500).any { containsPersianOrArabic(it.text) }
+        val sameEngine = enginePackage.trim() == catalog.activeEnginePackage ||
+            (enginePackage.isBlank() && catalog.isUsingDefaultEngine)
+        val explicitPersianVoice = voiceName.isNotBlank() &&
+            catalog.voices.any {
+                it.name == voiceName &&
+                    (it.localeTag.startsWith("fa", ignoreCase = true) ||
+                        it.localeTag.startsWith("pes", ignoreCase = true))
+            }
+        if (catalog.isReady && sameEngine && !catalog.isPersianSupported && textIsPersian && !explicitPersianVoice) {
+            _persianTtsUnavailablePrompt.value = true
+            return
+        }
+        val effectiveRate = (latestPrefs.playbackSpeed * speedMultiplier).coerceIn(0.4f, 2.8f)
+        ttsEngine.previewVoice(
+            sampleText = sampleText,
+            enginePackage = enginePackage,
+            voiceName = voiceName,
+            pitch = pitch,
+            rate = effectiveRate
+        )
+    }
+
+    fun stopVoicePreview() {
+        ttsEngine.stopPreview()
     }
 
     fun attachOrLoadBook(
@@ -113,11 +247,23 @@ class GlobalPlaybackController(
         val currentBook = _activeBook.value
         val currentSnap = engine.state.value
 
+        // If this exact book is already running in Speech Synthesis mode, keep it active seamlessly
+        if (currentBook != null && currentBook.id == book.id && _isSpeechMode.value) {
+            _activeBook.value = book
+            _words.value = words
+            if (explicitStartWord != null) {
+                ttsEngine.seekToWord(explicitStartWord)
+                persistCurrentProgress()
+            }
+            return
+        }
+
         // If the exact same audio book is already loaded and no explicit jump was requested, keep playing seamlessly!
         if (currentBook != null &&
             currentBook.id == book.id &&
             currentBook.audioFilePath == book.audioFilePath &&
             currentSnap.hasAudio &&
+            !_isSpeechMode.value &&
             explicitStartWord == null
         ) {
             _activeBook.value = book
@@ -125,11 +271,12 @@ class GlobalPlaybackController(
             return
         }
 
-        // If same book and explicit jump requested, seek cleanly without re-preparing MediaPlayer
+        // If same audio book and explicit jump requested, seek cleanly without re-preparing MediaPlayer
         if (currentBook != null &&
             currentBook.id == book.id &&
             currentBook.audioFilePath == book.audioFilePath &&
             currentSnap.hasAudio &&
+            !_isSpeechMode.value &&
             explicitStartWord != null
         ) {
             _activeBook.value = book
@@ -139,8 +286,7 @@ class GlobalPlaybackController(
             return
         }
 
-        // Silent text-only book: do NOT kill an unrelated active audio session unless desired,
-        // wait — if opening a silent book we only pause if user hits play, or we keep silent reader independent.
+        // Silent text-only book: keep silent reader independent until user starts Speech Synthesis
         if (!book.hasAudio) {
             return
         }
@@ -148,6 +294,8 @@ class GlobalPlaybackController(
         // Load new audio book into shared engine
         finalizePlayingElapsedAndFlush(resetAfter = true)
         persistCurrentProgress()
+        ttsEngine.releasePlayback()
+        _isSpeechMode.value = false
         _activeBook.value = book
         _words.value = words
         lastSavedWordIndex = -1
@@ -170,11 +318,139 @@ class GlobalPlaybackController(
         )
     }
 
+    private fun hasActivePersianVoiceConfigured(): Boolean {
+        val catalog = ttsCatalogState.value
+        if (!catalog.isReady) return true
+        if (catalog.isPersianSupported) return true
+        val configuredVoice = latestPrefs.activeCustomVoice?.baseVoiceName ?: latestPrefs.ttsVoiceName
+        if (configuredVoice.isBlank()) return false
+        return catalog.voices.any {
+            it.name == configuredVoice &&
+                (it.localeTag.startsWith("fa", ignoreCase = true) ||
+                    it.localeTag.startsWith("pes", ignoreCase = true))
+        }
+    }
+
+    fun startSpeechSynthesis(
+        book: BookEntity,
+        words: List<SyncedWordEntity>,
+        startWordIndex: Int?,
+        playbackSpeed: Float
+    ) {
+        if (words.isEmpty()) return
+        val isPersianBook = containsPersianOrArabic(book.title) ||
+            words.take(500).any { containsPersianOrArabic(it.text) }
+        if (isPersianBook && !hasActivePersianVoiceConfigured()) {
+            _persianTtsUnavailablePrompt.value = true
+            return
+        }
+
+        val sameBookSpeechAlready = _activeBook.value?.id == book.id &&
+            _isSpeechMode.value &&
+            ttsEngine.playbackState.value.isActive
+
+        if (sameBookSpeechAlready && startWordIndex == null) {
+            togglePlayPause()
+            return
+        }
+
+        finalizePlayingElapsedAndFlush(resetAfter = true)
+        persistCurrentProgress()
+        engine.pause()
+        engine.release()
+
+        _isSpeechMode.value = true
+        _activeBook.value = book
+        _words.value = words
+        lastSavedWordIndex = -1
+
+        val maxIdx = (words.size - 1).coerceAtLeast(0)
+        val startIdx = (startWordIndex ?: book.lastWordIndex).coerceIn(0, maxIdx)
+        applyTtsConfigFromPrefs(latestPrefs.copy(playbackSpeed = playbackSpeed), restartIfPlaying = false)
+        ttsEngine.loadAndPlay(
+            words = words,
+            startWordIndex = startIdx,
+            uiSpeed = playbackSpeed
+        )
+    }
+
+    fun setUseSpeechSynthesis(
+        book: BookEntity,
+        words: List<SyncedWordEntity>,
+        useSpeech: Boolean,
+        playbackSpeed: Float
+    ) {
+        if (useSpeech) {
+            val isPersianBook = containsPersianOrArabic(book.title) ||
+                words.take(500).any { containsPersianOrArabic(it.text) }
+            if (isPersianBook && !hasActivePersianVoiceConfigured()) {
+                _persianTtsUnavailablePrompt.value = true
+                return
+            }
+            if (_activeBook.value?.id == book.id && _isSpeechMode.value && ttsEngine.playbackState.value.isActive) {
+                return
+            }
+            val wasPlaying = _activeBook.value?.id == book.id && engine.state.value.isPlaying
+            val currentWord = if (_activeBook.value?.id == book.id && engine.state.value.hasAudio) {
+                engine.state.value.activeWordIndex
+            } else {
+                book.lastWordIndex
+            }
+            finalizePlayingElapsedAndFlush(resetAfter = true)
+            persistCurrentProgress()
+            engine.pause()
+            engine.release()
+
+            _isSpeechMode.value = true
+            _activeBook.value = book
+            _words.value = words
+            lastSavedWordIndex = -1
+            applyTtsConfigFromPrefs(latestPrefs.copy(playbackSpeed = playbackSpeed), restartIfPlaying = false)
+            if (wasPlaying) {
+                ttsEngine.loadAndPlay(words, currentWord, playbackSpeed)
+            } else {
+                ttsEngine.loadPaused(words, currentWord, playbackSpeed)
+            }
+        } else {
+            if (!book.hasAudio) return
+            val wasPlaying = _activeBook.value?.id == book.id && ttsEngine.playbackState.value.isPlaying
+            val currentWord = if (_activeBook.value?.id == book.id && _isSpeechMode.value) {
+                ttsEngine.stateOrZeroWord()
+            } else {
+                book.lastWordIndex
+            }
+            finalizePlayingElapsedAndFlush(resetAfter = true)
+            persistCurrentProgress()
+            ttsEngine.releasePlayback()
+
+            _isSpeechMode.value = false
+            _activeBook.value = book
+            _words.value = words
+            lastSavedWordIndex = -1
+            val startPos = words.getOrNull(currentWord)?.startMs ?: book.lastPositionMs
+            engine.load(
+                words = words,
+                audioFilePath = book.audioFilePath,
+                durationMs = book.durationMs,
+                initialWordIndex = currentWord,
+                initialPositionMs = startPos,
+                playbackSpeed = playbackSpeed
+            )
+            if (wasPlaying) {
+                engine.play()
+            }
+        }
+    }
+
+    private fun TtsSpeechEngine.stateOrZeroWord(): Int = playbackState.value.activeWordIndex
+
     fun reloadWithAttachedAudio(
         book: BookEntity,
         words: List<SyncedWordEntity>,
         playbackSpeed: Float
     ) {
+        ttsEngine.releasePlayback()
+        _isSpeechMode.value = false
         _activeBook.value = book
         _words.value = words
         lastSavedWordIndex = -1
@@ -200,56 +476,92 @@ class GlobalPlaybackController(
         cancelSleepTimer()
         engine.pause()
         engine.release()
+        ttsEngine.releasePlayback()
+        _isSpeechMode.value = false
         _activeBook.value = null
         _words.value = emptyList()
         lastSavedWordIndex = -1
     }
 
     fun togglePlayPause() {
-        val wasPlaying = engine.state.value.isPlaying
-        if (wasPlaying) {
+        val currentSnap = state.value.playback
+        if (currentSnap.isPlaying) {
             finalizePlayingElapsedAndFlush(resetAfter = false)
         }
-        engine.togglePlayPause()
-        if (!engine.state.value.isPlaying) {
-            persistCurrentProgress()
+        if (_isSpeechMode.value) {
+            ttsEngine.togglePlayPause()
+            if (!ttsEngine.playbackState.value.isPlaying) {
+                persistCurrentProgress()
+            }
+        } else {
+            engine.togglePlayPause()
+            if (!engine.state.value.isPlaying) {
+                persistCurrentProgress()
+            }
         }
     }
 
     fun pauseIfPlaying() {
-        if (engine.state.value.isPlaying) {
+        if (state.value.playback.isPlaying) {
             finalizePlayingElapsedAndFlush(resetAfter = false)
-            engine.pause()
+            if (_isSpeechMode.value) {
+                ttsEngine.pause()
+            } else {
+                engine.pause()
+            }
             persistCurrentProgress()
         }
     }
 
     fun seekToWord(wordIndex: Int) {
-        if (!engine.state.value.hasAudio) return
+        val currentSnap = state.value.playback
+        if (!currentSnap.hasActiveVoiceOrAudio) return
         finalizePlayingElapsedAndFlush(resetAfter = false)
-        engine.seekToWord(wordIndex)
-        audioSessionLastWord = engine.state.value.activeWordIndex
+        if (_isSpeechMode.value) {
+            ttsEngine.seekToWord(wordIndex)
+            audioSessionLastWord = ttsEngine.playbackState.value.activeWordIndex
+        } else {
+            engine.seekToWord(wordIndex)
+            audioSessionLastWord = engine.state.value.activeWordIndex
+        }
         persistCurrentProgress()
     }
 
     fun seekToPositionMs(positionMs: Long) {
-        if (!engine.state.value.hasAudio) return
+        val currentSnap = state.value.playback
+        if (!currentSnap.hasActiveVoiceOrAudio) return
         finalizePlayingElapsedAndFlush(resetAfter = false)
-        engine.seekToPositionMs(positionMs)
-        audioSessionLastWord = engine.state.value.activeWordIndex
+        if (_isSpeechMode.value) {
+            ttsEngine.seekToPositionMs(positionMs)
+            audioSessionLastWord = ttsEngine.playbackState.value.activeWordIndex
+        } else {
+            engine.seekToPositionMs(positionMs)
+            audioSessionLastWord = engine.state.value.activeWordIndex
+        }
         persistCurrentProgress()
     }
 
     fun skipBySeconds(deltaSeconds: Int) {
-        if (!engine.state.value.hasAudio) return
+        val currentSnap = state.value.playback
+        if (!currentSnap.hasActiveVoiceOrAudio) return
         finalizePlayingElapsedAndFlush(resetAfter = false)
-        engine.skipBySeconds(deltaSeconds)
-        audioSessionLastWord = engine.state.value.activeWordIndex
+        if (_isSpeechMode.value) {
+            ttsEngine.skipBySeconds(deltaSeconds)
+            audioSessionLastWord = ttsEngine.playbackState.value.activeWordIndex
+        } else {
+            engine.skipBySeconds(deltaSeconds)
+            audioSessionLastWord = engine.state.value.activeWordIndex
+        }
         persistCurrentProgress()
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        engine.setPlaybackSpeed(speed)
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        engine.setPlaybackSpeed(clamped)
+        applyTtsConfigFromPrefs(
+            prefs = latestPrefs.copy(playbackSpeed = clamped),
+            restartIfPlaying = _isSpeechMode.value
+        )
     }
 
     fun setSleepTimer(option: SleepTimerOption) {
@@ -271,9 +583,10 @@ class GlobalPlaybackController(
                     }
                     if (isActive && left == 0) {
                         engine.pause()
+                        ttsEngine.pause()
                         persistCurrentProgress()
                         _sleepTimer.value = SleepTimerState()
-                        _sleepNotice.value = "Sleep timer finished — playback paused"
+                        _sleepNotice.value = UiText.Res(R.string.sleep_timer_finished_notice)
                     }
                 }
             }
@@ -356,7 +669,7 @@ class GlobalPlaybackController(
         val now = System.currentTimeMillis()
         if (audioLastTickWallMs > 0L) {
             audioSessionDurationMs += (now - audioLastTickWallMs).coerceIn(0L, 4_000L)
-            audioLastTickWallMs = if (engine.state.value.isPlaying && !resetAfter) now else 0L
+            audioLastTickWallMs = if (state.value.playback.isPlaying && !resetAfter) now else 0L
         }
         flushActiveAudioSession(resetAfter = resetAfter)
     }
@@ -409,13 +722,26 @@ class GlobalPlaybackController(
         }
     }
 
+    private fun saveProgressForSnapshot(book: BookEntity, snap: PlaybackSnapshot) {
+        controllerScope.launch {
+            if (snap.isSpeechMode) {
+                if (book.hasAudio) {
+                    val syncedPos = _words.value.getOrNull(snap.activeWordIndex)?.startMs ?: book.lastPositionMs
+                    repository.updateReadingProgress(book.id, syncedPos, snap.activeWordIndex)
+                } else {
+                    repository.updateTextReadingPosition(book.id, snap.activeWordIndex)
+                }
+            } else if (snap.hasAudio) {
+                repository.updateReadingProgress(book.id, snap.currentPositionMs, snap.activeWordIndex)
+            }
+        }
+    }
+
     private fun persistCurrentProgress() {
         val book = _activeBook.value ?: return
-        val snap = engine.state.value
-        if (!snap.hasAudio) return
+        val snap = state.value.playback
+        if (!snap.hasActiveVoiceOrAudio) return
         lastSavedWordIndex = snap.activeWordIndex
-        controllerScope.launch {
-            repository.updateReadingProgress(book.id, snap.currentPositionMs, snap.activeWordIndex)
-        }
+        saveProgressForSnapshot(book, snap)
     }
 }

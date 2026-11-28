@@ -10,12 +10,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.AppThemePalette
 import com.example.data.preferences.ReaderHighlightStyle
 import com.example.data.preferences.ReaderHighlightTheme
 import com.example.data.preferences.ReaderThemeMode
 import com.example.data.preferences.UserPreferences
 import java.util.Locale
+
+val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.SYSTEM }
 
 val LocalAppThemeSpec = staticCompositionLocalOf {
     appThemeSpecFor(AppThemePalette.LIQUID_SUNSET, isDark = true)

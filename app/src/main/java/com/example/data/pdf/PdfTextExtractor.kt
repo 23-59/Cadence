@@ -3,6 +3,9 @@ package com.example.data.pdf
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.R
+import com.example.util.LocalizedAppException
+import com.example.util.UiText
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -47,14 +50,20 @@ object PdfTextExtractor {
                 FileOutputStream(tempFile).use { output ->
                     input.copyTo(output, bufferSize = 32 * 1024)
                 }
-            } ?: throw IllegalStateException("Could not open the selected PDF file.")
+            } ?: throw LocalizedAppException(
+                UiText.Res(R.string.pdf_error_open),
+                "Could not open the selected PDF file."
+            )
 
             var pageCount = 0
             var rawText = ""
 
             PDDocument.load(tempFile).use { document ->
                 if (document.isEncrypted) {
-                    throw IllegalStateException("This PDF is password-protected and cannot be read.")
+                    throw LocalizedAppException(
+                        UiText.Res(R.string.pdf_error_encrypted),
+                        "This PDF is password-protected and cannot be read."
+                    )
                 }
                 pageCount = document.numberOfPages
                 val stripper = PDFTextStripper().apply {

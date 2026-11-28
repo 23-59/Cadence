@@ -8,13 +8,23 @@ import com.example.data.local.BookSourceType
 import com.example.data.preferences.AppAppearanceMode
 import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.AppThemePalette
+import com.example.data.preferences.GeminiModelOption
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.CadenceRepository
+import com.example.R
+import com.example.network.GeminiConnectionTestState
+import com.example.network.GeminiTranscriptionClient
+import com.example.util.UiText
+import com.example.util.toUiText
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -33,25 +43,52 @@ data class LibraryUiState(
     val selectedFilter: LibraryFilter = LibraryFilter.ALL,
     val preferences: UserPreferences = UserPreferences(),
     val savedCount: Int = 0,
+    val insightsAvailability: InsightsAvailabilityState = InsightsAvailabilityState(),
     val insightsSummary: ReadingInsightsSummary = ReadingInsightsSummary(),
-    val weeklyActivity: List<DailyReadingStat> = emptyList()
+    val weeklyActivity: List<DailyReadingStat> = emptyList(),
+    val geminiConnectionTestState: GeminiConnectionTestState = GeminiConnectionTestState.Idle
 )
 
 class LibraryViewModel(
     private val repository: CadenceRepository,
     private val preferencesRepository: UserPreferencesRepository,
+    private val geminiClient: GeminiTranscriptionClient,
     private val playbackController: GlobalPlaybackController
 ) : ViewModel() {
 
     private val _selectedFilter = MutableStateFlow(LibraryFilter.ALL)
+    private val _geminiConnectionTestState = MutableStateFlow<GeminiConnectionTestState>(GeminiConnectionTestState.Idle)
+    private var connectionTestJob: Job? = null
+
+    private val clockTickFlow: Flow<Long> = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(30_000L)
+        }
+    }
+
+    private data class LibraryMeta(
+        val prefs: UserPreferences,
+        val filter: LibraryFilter,
+        val nowMs: Long,
+        val connectionTestState: GeminiConnectionTestState
+    )
+
+    private val metaFlow = combine(
+        preferencesRepository.preferencesFlow,
+        _selectedFilter,
+        clockTickFlow,
+        _geminiConnectionTestState
+    ) { prefs, filter, nowMs, testState ->
+        LibraryMeta(prefs, filter, nowMs, testState)
+    }
 
     val uiState: StateFlow<LibraryUiState> = combine(
         repository.allBooks,
         repository.allSavedPassages,
         repository.allReadingSessions,
-        preferencesRepository.preferencesFlow,
-        _selectedFilter
-    ) { books, saved, sessions, prefs, filter ->
+        metaFlow
+    ) { books, saved, sessions, (prefs, filter, nowMs, testState) ->
         val userBooks = books.filter { it.sourceType != BookSourceType.STARTER }
         val recentBooks = userBooks
             .filter { it.lastReadAt > 0L || it.lastWordIndex > 0 || it.lastPositionMs > 0L }
@@ -76,8 +113,14 @@ class LibraryViewModel(
             selectedFilter = filter,
             preferences = prefs,
             savedCount = saved.size,
+            insightsAvailability = computeInsightsAvailability(
+                firstTrackedAtMs = prefs.insightsFirstTrackedAtMs,
+                sessions = sessions,
+                nowMs = nowMs
+            ),
             insightsSummary = computeReadingInsightsSummary(sessions, books),
-            weeklyActivity = buildLast7DaysStats(sessions)
+            weeklyActivity = buildLast7DaysStats(sessions),
+            geminiConnectionTestState = testState
         )
     }.stateIn(
         scope = viewModelScope,
@@ -87,6 +130,7 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch {
+            preferencesRepository.ensureInsightsTrackingStartRecorded()
             repository.purgeLegacyStarterBooks()
         }
     }
@@ -135,5 +179,50 @@ class LibraryViewModel(
             playbackController.onBookDeleted(book.id)
             repository.deleteBook(book)
         }
+    }
+
+    fun setGeminiApiKey(apiKey: String) {
+        viewModelScope.launch {
+            preferencesRepository.setGeminiApiKey(apiKey)
+        }
+    }
+
+    fun setGeminiModel(model: GeminiModelOption) {
+        viewModelScope.launch {
+            preferencesRepository.setGeminiModel(model)
+        }
+    }
+
+    fun testGeminiConnection(apiKey: String, model: GeminiModelOption) {
+        val trimmed = apiKey.trim()
+        if (trimmed.isEmpty()) {
+            _geminiConnectionTestState.value = GeminiConnectionTestState.Failure(
+                UiText.Res(R.string.ai_api_key_required_for_test)
+            )
+            return
+        }
+        connectionTestJob?.cancel()
+        connectionTestJob = viewModelScope.launch {
+            _geminiConnectionTestState.value = GeminiConnectionTestState.Testing
+            val result = geminiClient.testConnection(trimmed, model)
+            _geminiConnectionTestState.value = result.fold(
+                onSuccess = { verified ->
+                    GeminiConnectionTestState.Success(
+                        model = verified.model,
+                        latencyMs = verified.latencyMs
+                    )
+                },
+                onFailure = { error ->
+                    GeminiConnectionTestState.Failure(
+                        error.toUiText(R.string.gemini_connection_test_failed)
+                    )
+                }
+            )
+        }
+    }
+
+    fun resetGeminiConnectionTest() {
+        connectionTestJob?.cancel()
+        _geminiConnectionTestState.value = GeminiConnectionTestState.Idle
     }
 }

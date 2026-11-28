@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -126,6 +127,23 @@ class ParagraphSelectionRegistry {
         )
         val charOffset = targetEntry.textLayout.getOffsetForPosition(clampedLocal)
         return findSpanForOffset(targetEntry.spans, charOffset)?.word
+    }
+
+    fun findWordVerticalBoundsInWindow(paragraphIndex: Int, wordIndex: Int): Pair<Float, Float>? {
+        val entry = entries[paragraphIndex] ?: entries.values.firstOrNull { candidate ->
+            candidate.spans.any { it.word.wordIndex == wordIndex }
+        } ?: return null
+        if (!entry.coordinates.isAttached || entry.spans.isEmpty()) return null
+        val span = entry.spans.firstOrNull { it.word.wordIndex == wordIndex } ?: return null
+        val textLength = entry.textLayout.layoutInput.text.length
+        if (textLength <= 0) return null
+        val safeChar = span.startChar.coerceIn(0, textLength - 1)
+        return runCatching {
+            val box = entry.textLayout.getBoundingBox(safeChar)
+            val topWindow = entry.coordinates.localToWindow(Offset(0f, box.top)).y
+            val bottomWindow = entry.coordinates.localToWindow(Offset(0f, box.bottom)).y
+            topWindow to bottomWindow
+        }.getOrNull()
     }
 }
 
@@ -621,7 +639,7 @@ fun SyncedParagraphText(
                     val longPressTimeout = viewConfiguration.longPressTimeoutMillis
 
                     var isScrollMove = false
-                    var releasedUpOffset: Offset? = null
+                    var releasedUpChange: PointerInputChange? = null
                     var lastDownPosition = down.position
 
                     val timedOut = withTimeoutOrNull(longPressTimeout) {
@@ -633,7 +651,7 @@ fun SyncedParagraphText(
                                 break
                             }
                             if (change.changedToUpIgnoreConsumed()) {
-                                releasedUpOffset = change.position
+                                releasedUpChange = change
                                 break
                             }
                             lastDownPosition = change.position
@@ -650,11 +668,13 @@ fun SyncedParagraphText(
                         return@awaitEachGesture
                     }
 
-                    if (timedOut != null && releasedUpOffset != null) {
+                    if (timedOut != null && releasedUpChange != null) {
+                        val upChange = releasedUpChange!!
                         val layout = latestLayoutResult ?: return@awaitEachGesture
-                        val charOffset = layout.getOffsetForPosition(releasedUpOffset!!)
+                        val charOffset = layout.getOffsetForPosition(upChange.position)
                         val tapped = findSpanForOffset(spans, charOffset)
                         if (tapped != null) {
+                            upChange.consume()
                             latestOnWordTap(tapped.word)
                         }
                         return@awaitEachGesture

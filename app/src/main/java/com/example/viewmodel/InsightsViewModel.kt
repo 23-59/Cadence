@@ -5,10 +5,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.BookEntity
 import com.example.data.local.BookSourceType
 import com.example.data.local.ReadingSessionEntity
+import com.example.data.preferences.UserPreferences
+import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.CadenceRepository
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -48,12 +53,47 @@ data class ReadingInsightsSummary(
     val activeBookCount: Int = 0
 )
 
+data class InsightsAvailabilityState(
+    val isAvailable: Boolean = false,
+    val remainingMs: Long = UserPreferences.INSIGHTS_UNLOCK_DELAY_MS,
+    val unlockAtMs: Long = 0L,
+    val progressFraction: Float = 0f
+)
+
 data class InsightsUiState(
+    val availability: InsightsAvailabilityState = InsightsAvailabilityState(),
     val summary: ReadingInsightsSummary = ReadingInsightsSummary(),
     val dailyActivity: List<DailyReadingStat> = emptyList(),
     val bookBreakdowns: List<BookInsightSummary> = emptyList(),
     val recentSessions: List<ReadingSessionEntity> = emptyList()
 )
+
+fun computeInsightsAvailability(
+    firstTrackedAtMs: Long,
+    sessions: List<ReadingSessionEntity>,
+    nowMs: Long = System.currentTimeMillis()
+): InsightsAvailabilityState {
+    val earliestSessionMs = sessions
+        .mapNotNull { it.startedAt.takeIf { ts -> ts > 0L } }
+        .minOrNull()
+    val baselineMs = when {
+        firstTrackedAtMs > 0L && earliestSessionMs != null -> minOf(firstTrackedAtMs, earliestSessionMs)
+        firstTrackedAtMs > 0L -> firstTrackedAtMs
+        earliestSessionMs != null -> earliestSessionMs
+        else -> nowMs
+    }
+    val unlockDelay = UserPreferences.INSIGHTS_UNLOCK_DELAY_MS
+    val unlockAtMs = baselineMs + unlockDelay
+    val remainingMs = (unlockAtMs - nowMs).coerceAtLeast(0L)
+    val elapsedMs = (nowMs - baselineMs).coerceIn(0L, unlockDelay)
+    val progress = (elapsedMs.toFloat() / unlockDelay.toFloat()).coerceIn(0f, 1f)
+    return InsightsAvailabilityState(
+        isAvailable = remainingMs == 0L,
+        remainingMs = remainingMs,
+        unlockAtMs = unlockAtMs,
+        progressFraction = progress
+    )
+}
 
 fun computeReadingInsightsSummary(
     sessions: List<ReadingSessionEntity>,
@@ -104,7 +144,7 @@ fun buildLast7DaysStats(sessions: List<ReadingSessionEntity>): List<DailyReading
         val daySessions = sessions.filter { it.endedAt in start until end }
         cal.timeInMillis = start
         DailyReadingStat(
-            dayLabel = if (daysAgo == 0) "Today" else dayFmt.format(cal.time),
+            dayLabel = if (daysAgo == 0) "" else dayFmt.format(cal.time),
             dayKey = start,
             durationMs = daySessions.sumOf { it.durationMs.coerceAtLeast(0L) },
             wordsProcessed = daySessions.sumOf { it.wordsProcessed.coerceAtLeast(0) },
@@ -114,13 +154,34 @@ fun buildLast7DaysStats(sessions: List<ReadingSessionEntity>): List<DailyReading
 }
 
 class InsightsViewModel(
-    private val repository: CadenceRepository
+    private val repository: CadenceRepository,
+    private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
+
+    private val clockTickFlow: Flow<Long> = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(30_000L)
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            preferencesRepository.ensureInsightsTrackingStartRecorded()
+        }
+    }
 
     val uiState: StateFlow<InsightsUiState> = combine(
         repository.allReadingSessions,
-        repository.allBooks
-    ) { sessions, books ->
+        repository.allBooks,
+        preferencesRepository.preferencesFlow,
+        clockTickFlow
+    ) { sessions, books, prefs, nowMs ->
+        val availability = computeInsightsAvailability(
+            firstTrackedAtMs = prefs.insightsFirstTrackedAtMs,
+            sessions = sessions,
+            nowMs = nowMs
+        )
         val summary = computeReadingInsightsSummary(sessions, books)
         val daily = buildLast7DaysStats(sessions)
         val bookMap = books.associateBy { it.id }
@@ -147,6 +208,7 @@ class InsightsViewModel(
             .sortedByDescending { it.totalTimeMs }
 
         InsightsUiState(
+            availability = availability,
             summary = summary,
             dailyActivity = daily,
             bookBreakdowns = breakdowns,

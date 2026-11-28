@@ -1,9 +1,11 @@
 package com.example.ui.theme
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import com.example.R
 import com.example.data.preferences.AppThemePalette
 
 // Default Liquid Sunset Glass Foundation (used as baseline fallback tokens)
@@ -552,6 +554,7 @@ private fun lightThemeSpecFor(palette: AppThemePalette): AppThemeSpec = when (pa
 
 data class CoverPalette(
     val name: String,
+    @param:StringRes val nameRes: Int,
     val primaryHex: Long,
     val secondaryHex: Long
 ) {
@@ -560,12 +563,12 @@ data class CoverPalette(
 }
 
 val AtelierCoverPalettes = listOf(
-    CoverPalette("Coral Dusk", 0xFFFF6B6BL, 0xFF3E1636L),
-    CoverPalette("Velvet Rose", 0xFFF43F8EL, 0xFF2E1033L),
-    CoverPalette("Liquid Amber", 0xFFFFB04FL, 0xFF3D1C22L),
-    CoverPalette("Twilight Orchid", 0xFFA855F7L, 0xFF1F123BL),
-    CoverPalette("Peach Horizon", 0xFFFB923CL, 0xFF471929L),
-    CoverPalette("Aurora Lagoon", 0xFF38BDF8L, 0xFF1A1438L)
+    CoverPalette("Coral Dusk", R.string.cover_palette_coral_dusk, 0xFFFF6B6BL, 0xFF3E1636L),
+    CoverPalette("Velvet Rose", R.string.cover_palette_velvet_rose, 0xFFF43F8EL, 0xFF2E1033L),
+    CoverPalette("Liquid Amber", R.string.cover_palette_liquid_amber, 0xFFFFB04FL, 0xFF3D1C22L),
+    CoverPalette("Twilight Orchid", R.string.cover_palette_twilight_orchid, 0xFFA855F7L, 0xFF1F123BL),
+    CoverPalette("Peach Horizon", R.string.cover_palette_peach_horizon, 0xFFFB923CL, 0xFF471929L),
+    CoverPalette("Aurora Lagoon", R.string.cover_palette_aurora_lagoon, 0xFF38BDF8L, 0xFF1A1438L)
 )
 
 fun parseHexColor(hex: Long, fallback: Color = SunsetCoral): Color {

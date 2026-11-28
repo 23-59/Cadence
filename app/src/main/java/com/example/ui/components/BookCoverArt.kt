@@ -22,11 +22,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.ui.theme.FrauncesFontFamily
 import com.example.ui.theme.LocalIsPersianLocale
 import com.example.ui.theme.MeshAmber
@@ -75,7 +77,7 @@ fun BookCoverArt(
         if (customFile != null) {
             AsyncImage(
                 model = customFile,
-                contentDescription = "$title cover art",
+                contentDescription = stringResource(R.string.book_cover_art_cd, title),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )

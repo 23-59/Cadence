@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -30,6 +31,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.text.NumberFormat
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 data class PickedAudioMeta(
@@ -45,6 +47,7 @@ class CadenceRepository(
     private val dao: CadenceDao
 ) {
     private val demoGuideMutex = Mutex()
+    private val deletedBookIds = ConcurrentHashMap.newKeySet<Long>()
 
     val allBooks: Flow<List<BookEntity>> = dao.observeAllBooks()
     val allSavedPassages: Flow<List<SavedPassageEntity>> = dao.observeAllSavedPassages()
@@ -154,7 +157,9 @@ class CadenceRepository(
         PdfTextExtractor.extractFromUri(context, uri)
 
     suspend fun updateReadingProgress(bookId: Long, positionMs: Long, wordIndex: Int) {
+        if (bookId in deletedBookIds) return
         withContext(Dispatchers.IO) {
+            if (bookId in deletedBookIds) return@withContext
             dao.updateReadingProgress(
                 bookId = bookId,
                 positionMs = positionMs,
@@ -165,7 +170,9 @@ class CadenceRepository(
     }
 
     suspend fun updateTextReadingPosition(bookId: Long, wordIndex: Int) {
+        if (bookId in deletedBookIds) return
         withContext(Dispatchers.IO) {
+            if (bookId in deletedBookIds) return@withContext
             dao.updateReadingWordIndex(
                 bookId = bookId,
                 wordIndex = wordIndex.coerceAtLeast(0),
@@ -175,12 +182,15 @@ class CadenceRepository(
     }
 
     suspend fun markBookOpened(bookId: Long) {
+        if (bookId in deletedBookIds) return
         withContext(Dispatchers.IO) {
+            if (bookId in deletedBookIds) return@withContext
             dao.touchBookLastReadAt(bookId = bookId, readAt = System.currentTimeMillis())
         }
     }
 
     suspend fun deleteBook(book: BookEntity) = withContext(Dispatchers.IO) {
+        deletedBookIds.add(book.id)
         dao.deleteBookById(book.id)
         book.audioFilePath?.let { path ->
             runCatching { File(path).delete() }
@@ -190,13 +200,25 @@ class CadenceRepository(
         }
     }
 
-    suspend fun savePassage(passage: SavedPassageEntity): Long = dao.insertSavedPassage(passage)
+    suspend fun savePassage(passage: SavedPassageEntity): Long {
+        if (passage.bookId in deletedBookIds) return 0L
+        return try {
+            dao.insertSavedPassage(passage)
+        } catch (_: SQLiteConstraintException) {
+            0L
+        }
+    }
 
     suspend fun deleteSavedPassage(passageId: Long) = dao.deleteSavedPassageById(passageId)
 
     suspend fun upsertReadingSession(session: ReadingSessionEntity): Long =
         withContext(Dispatchers.IO) {
-            dao.upsertReadingSession(session)
+            if (session.bookId in deletedBookIds) return@withContext 0L
+            try {
+                dao.upsertReadingSession(session)
+            } catch (_: SQLiteConstraintException) {
+                0L
+            }
         }
 
     suspend fun clearReadingSessions() = withContext(Dispatchers.IO) {

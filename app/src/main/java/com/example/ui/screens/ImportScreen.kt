@@ -234,6 +234,7 @@ fun ImportScreen(
                 FrostedGlassSurface(
                     shape = RoundedCornerShape(22.dp),
                     style = FrostedGlassDefaults.errorCard(),
+                    useLocalHaze = false,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("import_error_card")
@@ -359,6 +360,7 @@ private fun StudioAiEngineCard(
         style = FrostedGlassDefaults.card(
             accentBorderTint = if (geminiApiKeySet) themeSpec.secondary else themeSpec.tertiary
         ),
+        useLocalHaze = false,
         onClick = if (enabled) onClick else null,
         modifier = Modifier
             .fillMaxWidth()
@@ -504,32 +506,25 @@ private fun CreateVolumeHeroCard(
     val hasEditionReady = form.title.isNotBlank() || form.customCoverPath != null
     val isReadyToBind = hasSourceReady
 
-    val infiniteTransition = rememberInfiniteTransition(label = "create_volume_aura")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
+    val targetWaveOffset = when (form.mode) {
+        ImportMode.PDF_TEXT -> 0.4f
+        ImportMode.AUTO_TRANSCRIBE -> 1.8f
+        ImportMode.SYNC_PROVIDED_TEXT -> 3.2f
+    }
+    val wavePhase by animateFloatAsState(
+        targetValue = targetWaveOffset,
+        animationSpec = tween(durationMillis = 480),
         label = "create_volume_wave_phase"
     )
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "gemini_live_dot_pulse"
-    )
+    val pulseAlpha = 0.90f
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .frostedGlass(
                 shape = RoundedCornerShape(32.dp),
-                style = FrostedGlassDefaults.elevatedCard(accentBorderTint = activeAccent)
+                style = FrostedGlassDefaults.elevatedCard(accentBorderTint = activeAccent),
+                useLocalHaze = false
             )
             .testTag("create_volume_hero_card")
     ) {
@@ -979,6 +974,7 @@ private fun AudioGlassDropzoneCard(
         style = FrostedGlassDefaults.card(
             accentBorderTint = if (audio != null) themeSpec.primary else null
         ),
+        useLocalHaze = false,
         onClick = if (enabled) onPickAudio else null,
         modifier = Modifier
             .fillMaxWidth()
@@ -1079,6 +1075,7 @@ private fun ManuscriptGlassCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(26.dp),
         style = FrostedGlassDefaults.card(),
+        useLocalHaze = false,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -1314,6 +1311,7 @@ private fun EditionGlassMetadataCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(26.dp),
         style = FrostedGlassDefaults.card(),
+        useLocalHaze = false,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -1482,6 +1480,7 @@ private fun LiquidWaveProcessingCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(24.dp),
         style = FrostedGlassDefaults.elevatedCard(accentBorderTint = themeSpec.tertiary),
+        useLocalHaze = false,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("import_progress_card")

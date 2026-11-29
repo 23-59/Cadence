@@ -3,6 +3,7 @@ package com.example.audio
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.PlaybackParams
+import android.os.Build
 import android.util.Log
 import com.example.R
 import com.example.data.local.SyncedWordEntity
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.abs
 
 data class PlaybackSnapshot(
     val isPlaying: Boolean = false,
@@ -89,8 +91,8 @@ class AudioSyncEngine(
                 setDataSource(path)
                 prepare()
                 val realDuration = duration.toLong().coerceAtLeast(_state.value.durationMs)
-                val targetPos = startPosMs.coerceIn(0L, realDuration.coerceAtLeast(1L)).toInt()
-                seekTo(targetPos)
+                val targetPos = startPosMs.coerceIn(0L, realDuration.coerceAtLeast(1L))
+                seekExact(this, targetPos)
                 setOnCompletionListener {
                     mediaTickJob?.cancel()
                     val lastIdx = (words.size - 1).coerceAtLeast(0)
@@ -139,7 +141,7 @@ class AudioSyncEngine(
         val mp = mediaPlayer ?: return
 
         if (current.currentPositionMs >= current.durationMs - 150L && current.durationMs > 0L) {
-            mp.seekTo(0)
+            seekExact(mp, 0L)
             _state.value = current.copy(currentPositionMs = 0L, activeWordIndex = 0)
         }
         applyMediaPlayerSpeed(mp, current.playbackSpeed)
@@ -162,7 +164,7 @@ class AudioSyncEngine(
         val targetMs = words[safeIdx].startMs
         val wasPlaying = _state.value.isPlaying
 
-        mediaPlayer?.seekTo(targetMs.toInt())
+        mediaPlayer?.let { seekExact(it, targetMs) }
         _state.value = _state.value.copy(
             activeWordIndex = safeIdx,
             currentPositionMs = targetMs
@@ -178,7 +180,7 @@ class AudioSyncEngine(
         val targetWordIdx = findWordIndexForPosition(clamped)
         val wasPlaying = _state.value.isPlaying
 
-        mediaPlayer?.seekTo(clamped.toInt())
+        mediaPlayer?.let { seekExact(it, clamped) }
         _state.value = _state.value.copy(
             currentPositionMs = clamped,
             activeWordIndex = targetWordIdx
@@ -210,6 +212,15 @@ class AudioSyncEngine(
         }
     }
 
+    private fun seekExact(mp: MediaPlayer, positionMs: Long) {
+        val safePos = positionMs.coerceAtLeast(0L)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            mp.seekTo(safePos, MediaPlayer.SEEK_CLOSEST)
+        } else {
+            mp.seekTo(safePos.toInt())
+        }
+    }
+
     private fun startMediaTickLoop() {
         mediaTickJob?.cancel()
         mediaTickJob = scope.launch {
@@ -219,13 +230,14 @@ class AudioSyncEngine(
                 if (!playing) break
                 val pos = runCatching { mp.currentPosition.toLong() }.getOrDefault(0L)
                 val wordIdx = findWordIndexForPosition(pos)
-                if (pos != _state.value.currentPositionMs || wordIdx != _state.value.activeWordIndex) {
-                    _state.value = _state.value.copy(
+                val prev = _state.value
+                if (wordIdx != prev.activeWordIndex || abs(pos - prev.currentPositionMs) >= 16L) {
+                    _state.value = prev.copy(
                         currentPositionMs = pos,
                         activeWordIndex = wordIdx
                     )
                 }
-                delay(30L)
+                delay(12L)
             }
         }
     }

@@ -224,15 +224,31 @@
     <string name="ai_test_connection_enter_key">ابتدا یک کلید دسترسی وارد کنید تا اتصال بررسی شود.</string>
     <string name="ai_api_key_missing_error">برای اجرای این بخش، کلید دستی جمینای خود را در تنظیمات هوش مصنوعی وارد کنید.</string>
     <string name="ai_api_key_footer_note">کلید فقط روی دستگاه شما ذخیره می‌شود و درخواست‌ها مستقیماً به جمینای ارسال می‌گردند.</string>
-    <string name="ai_model_section_title">مدل اقتصادی جمینای</string>
+    <string name="ai_model_section_title">مدل جمینای</string>
+    <string name="ai_model_flash_2_5_name">جمینای ۲.۵ فلش</string>
+    <string name="ai_model_flash_2_5_short">۲.۵ فلش</string>
+    <string name="ai_model_flash_2_5_tier">پیشنهادی</string>
+    <string name="ai_model_flash_2_5_desc">مدل اصلی، سریع و دقیق برای همگام‌سازی صدا، تشخیص متن و تحلیل</string>
+    <string name="ai_model_flash_lite_2_5_name">جمینای ۲.۵ فلش سبک</string>
+    <string name="ai_model_flash_lite_2_5_short">۲.۵ سبک</string>
+    <string name="ai_model_flash_lite_2_5_tier">کم‌مصرف</string>
+    <string name="ai_model_flash_lite_2_5_desc">گزینه اقتصادی و بسیار سریع برای پاسخ‌های فوری و همگام‌سازی کوتاه</string>
+    <string name="ai_model_pro_2_5_name">جمینای ۲.۵ پرو</string>
+    <string name="ai_model_pro_2_5_short">۲.۵ پرو</string>
+    <string name="ai_model_pro_2_5_tier">دقیق</string>
+    <string name="ai_model_pro_2_5_desc">مدل استدلال پیشرفته برای متون پیچیده و همگام‌سازی فایل‌های طولانی</string>
+    <string name="ai_model_flash_2_0_name">جمینای ۲.۰ فلش</string>
+    <string name="ai_model_flash_2_0_short">۲.۰ فلش</string>
+    <string name="ai_model_flash_2_0_tier">پایدار</string>
+    <string name="ai_model_flash_2_0_desc">مدل نسل قبل قابل اطمینان هنگام شلوغی و بار بالای مدل‌های جدیدتر</string>
     <string name="ai_model_hydrogen_name">جمینای ۴ هیدروژن</string>
     <string name="ai_model_hydrogen_short">هیدروژن</string>
-    <string name="ai_model_hydrogen_tier">متعادل</string>
-    <string name="ai_model_hydrogen_desc">مدل اقتصادی نسل ۴ جمینای برای خلاصه‌سازی، تشخیص متن و همگام‌سازی</string>
+    <string name="ai_model_hydrogen_tier">آزمایشی</string>
+    <string name="ai_model_hydrogen_desc">مدل آزمایشی نسل ۴ جمینای (در ساعات اوج ممکن است با بار بالا مواجه شود)</string>
     <string name="ai_model_flash_lite_name">جمینای ۳.۵ فلش‌لایت</string>
-    <string name="ai_model_flash_lite_short">فلش لایت</string>
+    <string name="ai_model_flash_lite_short">۳.۵ سبک</string>
     <string name="ai_model_flash_lite_tier">فوق‌سریع</string>
-    <string name="ai_model_flash_lite_desc">مدل سبک، فوق‌سریع و کم‌هزینه برای پاسخ‌های آنی</string>
+    <string name="ai_model_flash_lite_desc">مدل سبک و فوق‌سریع آزمایشی برای پاسخ‌های آنی</string>
 
     <!-- Import & Sync Studio Screen -->
     <string name="import_overline">استودیو همگام‌سازی زنده</string>
@@ -439,6 +455,7 @@
     <string name="gemini_error_invalid_api_key">کلید دسترسی جمینای نامعتبر است. کلید خود را در تنظیمات هوش مصنوعی بررسی کنید.</string>
     <string name="gemini_error_unauthorized">کلید دسترسی جمینای رد شد یا دسترسی لازم را ندارد. تنظیمات هوش مصنوعی را بررسی کنید.</string>
     <string name="gemini_error_rate_limited">محدودیت نرخ استفاده جمینای برای این کلید پر شده است. مدل دیگری را امتحان کنید یا کمی بعد دوباره تلاش کنید.</string>
+    <string name="gemini_error_high_demand">این مدل در حال حاضر با تقاضای بسیار بالا روبه‌رو است. کمی بعد دوباره تلاش کنید یا در تنظیمات هوش مصنوعی مدل دیگری برگزینید.</string>
     <string name="gemini_error_http">خطای سرویس جمینای (کد %1$s).</string>
     <string name="gemini_error_missing_paragraphs">ساختار خروجی پیاده‌سازی فاقد بخش پاراگراف‌ها است.</string>
     <string name="gemini_error_no_spoken_words">کلمه گفتاری مشخصی در این فایل صوتی تشخیص داده نشد.</string>
@@ -503,4 +520,16 @@
     <string name="retry">تلاش مجدد</string>
     <string name="close">بستن</string>
     <string name="selected">انتخاب‌شده</string>
+
+    <!-- صفحه خوش‌آمدگویی و تنظیمات زبان و پوسته -->
+    <string name="welcome_badge_new">خوش‌آمدید</string>
+    <string name="welcome_title">به کدنس خوش آمدید</string>
+    <string name="welcome_subtitle">صدای گوینده را با متن زنده همگام کنید، ظاهر دلخواه خود را بسازید و به فارسی یا انگلیسی بخوانید.</string>
+    <string name="welcome_skip_cta">رد شدن</string>
+    <string name="welcome_enter_library_cta">ذخیره و ورود به کتابخانه</string>
+    <string name="welcome_quick_setup_overline">تنظیمات ضروری</string>
+    <string name="welcome_quick_setup_title">زبان و پوسته</string>
+    <string name="welcome_quick_setup_sub">زبان برنامه، حالت روشن یا تاریک و پالت رنگی دلخواه خود را انتخاب کنید.</string>
+    <string name="welcome_section_atmosphere_title">زبان و فضای بصری</string>
+    <string name="welcome_section_atmosphere_sub">زبان برنامه، حالت روشن یا تاریک و پالت رنگی شیشه‌ای را انتخاب کنید.</string>
 </resources>

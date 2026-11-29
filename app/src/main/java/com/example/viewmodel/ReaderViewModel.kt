@@ -184,12 +184,32 @@ class ReaderViewModel(
     private var silentLastWord = 0
     private var silentLastTickWallMs = 0L
 
+    private data class BookContentSnapshot(
+        val book: BookEntity?,
+        val words: List<SyncedWordEntity>,
+        val paragraphs: List<ReaderParagraph>,
+        val passages: List<SavedPassageEntity>,
+        val highlightRanges: List<IntRange>
+    )
+
     private val bookAndWordsFlow = combine(
         repository.observeBook(bookId),
         repository.observeWordsForBook(bookId),
         repository.observeSavedPassagesForBook(bookId)
     ) { book, words, passages ->
-        Triple(book, words, passages)
+        val paragraphs = groupWordsIntoParagraphs(words)
+        val highlightRanges = mergeDisjointHighlightRanges(
+            passages
+                .filter { !it.isBookmarkOnly && it.excerptText.isNotBlank() }
+                .mapNotNull { computeHighlightWordRange(it, words) }
+        )
+        BookContentSnapshot(
+            book = book,
+            words = words,
+            paragraphs = paragraphs,
+            passages = passages,
+            highlightRanges = highlightRanges
+        )
     }
 
     private val readerMetaFlow = combine(
@@ -216,8 +236,9 @@ class ReaderViewModel(
         playbackController.state,
         preferences.preferencesFlow,
         readerMetaFlow
-    ) { (book, words, passages), globalPlayback, prefs, meta ->
-        val paragraphs = groupWordsIntoParagraphs(words)
+    ) { content, globalPlayback, prefs, meta ->
+        val book = content.book
+        val words = content.words
         val isThisBookActive = globalPlayback.activeBook?.id == bookId
         val isThisBookVoiceSession = isThisBookActive &&
             (book?.hasAudio == true || globalPlayback.playback.isSpeechMode)
@@ -244,19 +265,14 @@ class ReaderViewModel(
             )
         }
         val effectiveNotice = meta.message ?: globalPlayback.sleepFinishedNotice
-        val highlightRanges = mergeDisjointHighlightRanges(
-            passages
-                .filter { !it.isBookmarkOnly && it.excerptText.isNotBlank() }
-                .mapNotNull { computeHighlightWordRange(it, words) }
-        )
         ReaderUiState(
             isLoading = book == null,
             isPositionReady = meta.isPositionReady,
             book = book,
             words = words,
-            paragraphs = paragraphs,
-            bookmarks = passages,
-            savedHighlightRanges = highlightRanges,
+            paragraphs = content.paragraphs,
+            bookmarks = content.passages,
+            savedHighlightRanges = content.highlightRanges,
             playback = effectivePlayback,
             preferences = prefs,
             sleepTimer = if (isThisBookActive) globalPlayback.sleepTimer else SleepTimerState(),

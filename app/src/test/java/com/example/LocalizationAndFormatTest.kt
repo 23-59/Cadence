@@ -94,14 +94,40 @@ class LocalizationAndFormatTest {
             "ai_api_key_configure_cta",
             "ai_test_connection",
             "ai_model_section_title",
+            "ai_model_flash_2_5_name",
+            "ai_model_flash_2_5_short",
+            "ai_model_flash_2_5_tier",
+            "ai_model_flash_2_5_desc",
+            "ai_model_flash_lite_2_5_name",
+            "ai_model_flash_lite_2_5_short",
+            "ai_model_flash_lite_2_5_tier",
+            "ai_model_flash_lite_2_5_desc",
+            "ai_model_pro_2_5_name",
+            "ai_model_pro_2_5_short",
+            "ai_model_pro_2_5_tier",
+            "ai_model_pro_2_5_desc",
+            "ai_model_flash_2_0_name",
+            "ai_model_flash_2_0_short",
+            "ai_model_flash_2_0_tier",
+            "ai_model_flash_2_0_desc",
             "ai_model_hydrogen_name",
             "ai_model_flash_lite_name",
+            "gemini_error_high_demand",
             "library_gemini_setup_desc",
             "library_gemini_connect_title",
             "library_gemini_connect_hint",
             "library_gemini_key_placeholder"
         )
-        val forbiddenEnglishTokens = listOf("API", "OCR", "Atmosphere", "Gemini 4 Hydrogen", "Flash-Lite")
+        val forbiddenEnglishTokens = listOf(
+            "API",
+            "OCR",
+            "Atmosphere",
+            "Gemini 4 Hydrogen",
+            "Flash-Lite",
+            "Gemini 2.5",
+            "Gemini 2.0",
+            "high demand"
+        )
         val persianRegex = Regex("[\\u0600-\\u06FF]")
         atmosphereAndApiKeys.forEach { key ->
             val value = faEntries[key].orEmpty()

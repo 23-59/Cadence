@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.BottomSheetDefaults
@@ -165,7 +167,7 @@ fun CadenceModalBottomSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CadenceAlertDialog(
     onDismissRequest: () -> Unit,
@@ -234,15 +236,102 @@ fun CadenceAlertDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        CadenceFlowRow(
+                            horizontalGap = 8.dp,
+                            verticalGap = 8.dp,
+                            horizontalAlignment = Alignment.End
                         ) {
                             dismissButton?.invoke()
                             confirmButton()
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Version-independent wrapping row layout using core Compose [Layout] so wrapping chips and
+ * dialog actions never depend on Foundation `FlowRow` ABI signatures across BOM/library versions.
+ */
+@Composable
+fun CadenceFlowRow(
+    modifier: Modifier = Modifier,
+    horizontalGap: Dp = 8.dp,
+    verticalGap: Dp = 8.dp,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        content = content,
+        modifier = modifier
+    ) { measurables, constraints ->
+        val hGapPx = horizontalGap.roundToPx()
+        val vGapPx = verticalGap.roundToPx()
+        val maxRowWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+
+        val rows = mutableListOf<MutableList<Placeable>>()
+        val rowWidths = mutableListOf<Int>()
+        val rowHeights = mutableListOf<Int>()
+
+        var currentRow = mutableListOf<Placeable>()
+        var currentWidth = 0
+        var currentHeight = 0
+
+        measurables.forEach { measurable ->
+            val placeable = measurable.measure(childConstraints)
+            val neededWidth = if (currentRow.isEmpty()) placeable.width else currentWidth + hGapPx + placeable.width
+            if (currentRow.isNotEmpty() && neededWidth > maxRowWidth) {
+                rows += currentRow
+                rowWidths += currentWidth
+                rowHeights += currentHeight
+                currentRow = mutableListOf(placeable)
+                currentWidth = placeable.width
+                currentHeight = placeable.height
+            } else {
+                currentRow += placeable
+                currentWidth = neededWidth
+                currentHeight = maxOf(currentHeight, placeable.height)
+            }
+        }
+        if (currentRow.isNotEmpty()) {
+            rows += currentRow
+            rowWidths += currentWidth
+            rowHeights += currentHeight
+        }
+
+        val contentWidth = rowWidths.maxOrNull() ?: 0
+        val contentHeight = if (rowHeights.isEmpty()) 0 else {
+            rowHeights.sum() + vGapPx * (rowHeights.size - 1)
+        }
+        val layoutWidth = constraints.constrainWidth(contentWidth)
+        val layoutHeight = constraints.constrainHeight(contentHeight)
+
+        layout(layoutWidth, layoutHeight) {
+            var y = 0
+            rows.forEachIndexed { rowIndex, row ->
+                val rowWidth = rowWidths[rowIndex]
+                val rowHeight = rowHeights[rowIndex]
+                val rowStartX = horizontalAlignment.align(rowWidth, layoutWidth, layoutDirection)
+                if (layoutDirection == LayoutDirection.Ltr) {
+                    var x = rowStartX
+                    row.forEach { placeable ->
+                        val itemY = y + (rowHeight - placeable.height) / 2
+                        placeable.place(x, itemY)
+                        x += placeable.width + hGapPx
+                    }
+                } else {
+                    var x = rowStartX + rowWidth
+                    row.forEach { placeable ->
+                        x -= placeable.width
+                        val itemY = y + (rowHeight - placeable.height) / 2
+                        placeable.place(x, itemY)
+                        x -= hGapPx
+                    }
+                }
+                y += rowHeight + vGapPx
             }
         }
     }

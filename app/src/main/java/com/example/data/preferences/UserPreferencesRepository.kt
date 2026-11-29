@@ -106,12 +106,16 @@ enum class GeminiModelOption(
     val storageKey: String,
     val modelId: String
 ) {
+    GEMINI_2_5_FLASH("flash_2_5", "gemini-2.5-flash"),
+    GEMINI_2_5_FLASH_LITE("flash_lite_2_5", "gemini-2.5-flash-lite"),
+    GEMINI_2_5_PRO("pro_2_5", "gemini-2.5-pro"),
+    GEMINI_2_0_FLASH("flash_2_0", "gemini-2.0-flash"),
     HYDROGEN("hydrogen", "gemini-4-hydrogen"),
     FLASH_LITE("flash_lite", "gemini-3.5-flash-lite");
 
     companion object {
         fun fromKey(key: String?): GeminiModelOption =
-            entries.firstOrNull { it.storageKey == key } ?: HYDROGEN
+            entries.firstOrNull { it.storageKey == key } ?: GEMINI_2_5_FLASH
     }
 }
 
@@ -152,12 +156,13 @@ data class UserPreferences(
     val cadenceHapticMode: CadenceHapticMode = CadenceHapticMode.WORD_BY_WORD,
     val insightsFirstTrackedAtMs: Long = 0L,
     val geminiApiKey: String = "",
-    val geminiModel: GeminiModelOption = GeminiModelOption.HYDROGEN,
+    val geminiModel: GeminiModelOption = GeminiModelOption.GEMINI_2_5_FLASH,
     val ttsEnginePackage: String = "",
     val ttsVoiceName: String = "",
     val ttsPitch: Float = 1.0f,
     val activeCustomVoiceId: String? = null,
-    val customVoices: List<CustomVoiceProfile> = emptyList()
+    val customVoices: List<CustomVoiceProfile> = emptyList(),
+    val hasCompletedOnboarding: Boolean = false
 ) {
     val activeCustomVoice: CustomVoiceProfile?
         get() = activeCustomVoiceId?.let { id -> customVoices.firstOrNull { it.id == id } }
@@ -193,6 +198,7 @@ class UserPreferencesRepository(private val context: Context) {
         val TTS_PITCH = floatPreferencesKey("tts_pitch")
         val ACTIVE_CUSTOM_VOICE_ID = stringPreferencesKey("active_custom_voice_id")
         val CUSTOM_VOICES_JSON = stringPreferencesKey("custom_voices_json")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.cadenceDataStore.data.map { prefs ->
@@ -225,7 +231,8 @@ class UserPreferencesRepository(private val context: Context) {
             ttsVoiceName = prefs[Keys.TTS_VOICE_NAME]?.trim().orEmpty(),
             ttsPitch = (prefs[Keys.TTS_PITCH] ?: 1.0f).coerceIn(0.6f, 1.6f),
             activeCustomVoiceId = activeCustomId,
-            customVoices = customVoices
+            customVoices = customVoices,
+            hasCompletedOnboarding = prefs[Keys.ONBOARDING_COMPLETED] ?: false
         )
     }
 
@@ -248,6 +255,10 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun markDemoIntroSeeded() {
         context.cadenceDataStore.edit { it[Keys.DEMO_INTRO_SEEDED] = true }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.cadenceDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 
     suspend fun setAppThemePalette(palette: AppThemePalette) {

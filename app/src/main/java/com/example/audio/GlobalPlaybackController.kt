@@ -27,6 +27,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 data class GlobalPlaybackState(
     val activeBook: BookEntity? = null,
@@ -58,6 +59,7 @@ class GlobalPlaybackController(
     private var lastSavedWordIndex = -1
 
     private val sessionMutex = Mutex()
+    private val deletedBookIds = ConcurrentHashMap.newKeySet<Long>()
     private var audioSessionId: Long = 0L
     private var audioSessionBook: BookEntity? = null
     private var audioSessionStartedAt: Long = 0L
@@ -244,6 +246,7 @@ class GlobalPlaybackController(
         explicitStartWord: Int?,
         playbackSpeed: Float
     ) {
+        if (book.id in deletedBookIds) return
         val currentBook = _activeBook.value
         val currentSnap = engine.state.value
 
@@ -465,8 +468,19 @@ class GlobalPlaybackController(
     }
 
     fun onBookDeleted(bookId: Long) {
+        deletedBookIds.add(bookId)
+        if (audioSessionBook?.id == bookId) {
+            clearAudioSessionFields()
+        }
         if (_activeBook.value?.id == bookId) {
-            stopAndClearSession()
+            cancelSleepTimer()
+            engine.pause()
+            engine.release()
+            ttsEngine.releasePlayback()
+            _isSpeechMode.value = false
+            _activeBook.value = null
+            _words.value = emptyList()
+            lastSavedWordIndex = -1
         }
     }
 
@@ -608,7 +622,9 @@ class GlobalPlaybackController(
     }
 
     fun persistTextReadingProgress(bookId: Long, wordIndex: Int) {
+        if (bookId in deletedBookIds) return
         controllerScope.launch {
+            if (bookId in deletedBookIds) return@launch
             repository.updateTextReadingPosition(bookId, wordIndex)
         }
     }
@@ -617,10 +633,14 @@ class GlobalPlaybackController(
         session: ReadingSessionEntity,
         onIdAssigned: (Long) -> Unit = {}
     ) {
+        if (session.bookId in deletedBookIds) return
         controllerScope.launch {
             sessionMutex.withLock {
+                if (session.bookId in deletedBookIds) return@withLock
                 val savedId = repository.upsertReadingSession(session)
-                onIdAssigned(savedId)
+                if (savedId > 0L) {
+                    onIdAssigned(savedId)
+                }
             }
         }
     }
@@ -674,6 +694,18 @@ class GlobalPlaybackController(
         flushActiveAudioSession(resetAfter = resetAfter)
     }
 
+    private fun clearAudioSessionFields() {
+        audioSessionId = 0L
+        audioSessionBook = null
+        audioSessionStartedAt = 0L
+        audioSessionDurationMs = 0L
+        audioSessionLastSavedDurationMs = 0L
+        audioSessionWordsProcessed = 0
+        audioSessionStartWord = 0
+        audioSessionLastWord = 0
+        audioLastTickWallMs = 0L
+    }
+
     private fun flushActiveAudioSession(resetAfter: Boolean) {
         val book = audioSessionBook
         val duration = audioSessionDurationMs
@@ -684,18 +716,10 @@ class GlobalPlaybackController(
         val existingId = audioSessionId
 
         if (resetAfter) {
-            audioSessionId = 0L
-            audioSessionBook = null
-            audioSessionStartedAt = 0L
-            audioSessionDurationMs = 0L
-            audioSessionLastSavedDurationMs = 0L
-            audioSessionWordsProcessed = 0
-            audioSessionStartWord = 0
-            audioSessionLastWord = 0
-            audioLastTickWallMs = 0L
+            clearAudioSessionFields()
         }
 
-        if (book == null || startedAt <= 0L) return
+        if (book == null || startedAt <= 0L || book.id in deletedBookIds) return
         if (duration < 2_000L && !(words > 0 && duration >= 1_000L)) return
 
         audioSessionLastSavedDurationMs = if (resetAfter) 0L else duration
@@ -714,8 +738,9 @@ class GlobalPlaybackController(
         )
         controllerScope.launch {
             sessionMutex.withLock {
+                if (book.id in deletedBookIds) return@withLock
                 val savedId = repository.upsertReadingSession(session)
-                if (!resetAfter && audioSessionBook?.id == book.id && audioSessionId == 0L) {
+                if (!resetAfter && savedId > 0L && audioSessionBook?.id == book.id && audioSessionId == 0L) {
                     audioSessionId = savedId
                 }
             }
@@ -723,7 +748,9 @@ class GlobalPlaybackController(
     }
 
     private fun saveProgressForSnapshot(book: BookEntity, snap: PlaybackSnapshot) {
+        if (book.id in deletedBookIds) return
         controllerScope.launch {
+            if (book.id in deletedBookIds) return@launch
             if (snap.isSpeechMode) {
                 if (book.hasAudio) {
                     val syncedPos = _words.value.getOrNull(snap.activeWordIndex)?.startMs ?: book.lastPositionMs
@@ -739,6 +766,7 @@ class GlobalPlaybackController(
 
     private fun persistCurrentProgress() {
         val book = _activeBook.value ?: return
+        if (book.id in deletedBookIds) return
         val snap = state.value.playback
         if (!snap.hasActiveVoiceOrAudio) return
         lastSavedWordIndex = snap.activeWordIndex

@@ -158,10 +158,10 @@ object FrostedGlassDefaults {
     ): FrostedGlassStyle {
         val resolvedSpec = if (themeSpec.isDark == isDark) themeSpec else appThemeSpecFor(themeSpec.palette, isDark)
         return FrostedGlassStyle(
-            surfaceColor = if (isDark) resolvedSpec.glassNavTint.copy(alpha = 0.46f) else resolvedSpec.glassNavTint.copy(alpha = 0.80f),
+            surfaceColor = if (isDark) resolvedSpec.glassNavTint.copy(alpha = 0.56f) else resolvedSpec.glassNavTint.copy(alpha = 0.84f),
             backgroundColor = resolvedSpec.baseDark,
-            blurRadius = 36.dp,
-            noiseFactor = if (isDark) 0.13f else 0.06f,
+            blurRadius = 24.dp,
+            noiseFactor = if (isDark) 0.04f else 0.02f,
             borderWidth = 1.1.dp,
             borderTopColor = if (isDark) Color.White.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.96f),
             borderBottomColor = if (isDark) Color.White.copy(alpha = 0.11f) else resolvedSpec.primary.copy(alpha = 0.20f),
@@ -179,13 +179,13 @@ object FrostedGlassDefaults {
         val resolvedSpec = if (themeSpec.isDark == isDark) themeSpec else appThemeSpecFor(themeSpec.palette, isDark)
         return FrostedGlassStyle(
             surfaceColor = if (isDark) {
-                resolvedSpec.glassMiniPlayerTint.copy(alpha = 0.52f)
+                resolvedSpec.glassMiniPlayerTint.copy(alpha = 0.60f)
             } else {
-                resolvedSpec.glassMiniPlayerTint.copy(alpha = 0.84f)
+                resolvedSpec.glassMiniPlayerTint.copy(alpha = 0.86f)
             },
             backgroundColor = resolvedSpec.baseDark,
-            blurRadius = 34.dp,
-            noiseFactor = if (isDark) 0.11f else 0.05f,
+            blurRadius = 22.dp,
+            noiseFactor = if (isDark) 0.04f else 0.02f,
             borderWidth = 1.dp,
             borderTopColor = accentBorderTint?.copy(alpha = if (isDark) 0.62f else 0.72f)
                 ?: if (isDark) Color.White.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.96f),
@@ -209,13 +209,13 @@ object FrostedGlassDefaults {
         val resolvedSpec = if (themeSpec.isDark == isDark) themeSpec else appThemeSpecFor(themeSpec.palette, isDark)
         return FrostedGlassStyle(
             surfaceColor = if (isDark) {
-                resolvedSpec.glassChromeTint.copy(alpha = 0.56f)
+                resolvedSpec.glassChromeTint.copy(alpha = 0.62f)
             } else {
-                Color(0xFFFFF8F5).copy(alpha = 0.82f)
+                Color(0xFFFFF8F5).copy(alpha = 0.86f)
             },
             backgroundColor = if (isDark) resolvedSpec.baseDark else Color(0xFFFFF8F5),
-            blurRadius = 32.dp,
-            noiseFactor = if (isDark) 0.10f else 0.05f,
+            blurRadius = 22.dp,
+            noiseFactor = if (isDark) 0.04f else 0.02f,
             borderWidth = 1.dp,
             borderTopColor = accentBorderTint?.copy(alpha = if (isDark) 0.64f else 0.72f)
                 ?: if (isDark) Color.White.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.95f),
@@ -542,19 +542,24 @@ fun ReactiveWaveformVisualizer(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "waveform_pulse")
-    val animPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = (1100f / playbackSpeed.coerceIn(0.5f, 2.0f)).toInt().coerceIn(450, 2200),
-                easing = LinearEasing
+    val animPhase = if (isPlaying) {
+        val infiniteTransition = rememberInfiniteTransition(label = "waveform_pulse")
+        val phaseValue by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = (1100f / playbackSpeed.coerceIn(0.5f, 2.0f)).toInt().coerceIn(450, 2200),
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
             ),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "waveform_phase"
-    )
+            label = "waveform_phase"
+        )
+        phaseValue
+    } else {
+        0f
+    }
 
     var dragFraction by remember { mutableFloatStateOf(-1f) }
     val displayFraction = if (dragFraction >= 0f) dragFraction else progress.coerceIn(0f, 1f)
@@ -650,16 +655,21 @@ fun MiniWaveformBars(
     secondaryBarColor: Color = LocalAppThemeSpec.current.secondary,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "mini_wave")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 950, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "mini_wave_phase"
-    )
+    val phase = if (isPlaying) {
+        val infiniteTransition = rememberInfiniteTransition(label = "mini_wave")
+        val phaseValue by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 950, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "mini_wave_phase"
+        )
+        phaseValue
+    } else {
+        0f
+    }
 
     Canvas(modifier = modifier) {
         val count = 5

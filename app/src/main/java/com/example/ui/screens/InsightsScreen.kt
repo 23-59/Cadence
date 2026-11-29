@@ -169,6 +169,7 @@ fun InsightsScreen(
                             FrostedGlassSurface(
                                 shape = RoundedCornerShape(28.dp),
                                 style = FrostedGlassDefaults.card(),
+                                useLocalHaze = false,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .widthIn(max = 680.dp)
@@ -442,6 +443,7 @@ private fun InsightsLockedCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(30.dp),
         style = FrostedGlassDefaults.elevatedCard(accentBorderTint = themeSpec.secondary),
+        useLocalHaze = false,
         modifier = modifier.testTag("insights_locked_card")
     ) {
         Column(
@@ -575,6 +577,7 @@ private fun InsightsHeroBentoCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(30.dp),
         style = FrostedGlassDefaults.elevatedCard(accentBorderTint = themeSpec.primary),
+        useLocalHaze = false,
         modifier = modifier.testTag("insights_hero_card")
     ) {
         Column(
@@ -774,6 +777,7 @@ private fun ReadingModeSplitCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(26.dp),
         style = FrostedGlassDefaults.card(),
+        useLocalHaze = false,
         modifier = modifier.testTag("insights_mode_split_card")
     ) {
         Column(
@@ -911,6 +915,7 @@ private fun WeeklyReadingRhythmCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(26.dp),
         style = FrostedGlassDefaults.card(),
+        useLocalHaze = false,
         modifier = modifier.testTag("insights_weekly_chart_card")
     ) {
         Column(
@@ -969,6 +974,7 @@ private fun BookBreakdownCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(22.dp),
         style = FrostedGlassDefaults.card(accentBorderTint = bookAccent),
+        useLocalHaze = false,
         onClick = onOpenBook,
         modifier = modifier.testTag("insights_book_card_${item.bookId}")
     ) {
@@ -1077,6 +1083,7 @@ private fun RecentSessionCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(20.dp),
         style = FrostedGlassDefaults.card(),
+        useLocalHaze = false,
         modifier = modifier.testTag("insights_session_card_${session.id}")
     ) {
         Row(

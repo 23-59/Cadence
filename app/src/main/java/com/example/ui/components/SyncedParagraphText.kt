@@ -1,8 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.Text
@@ -374,27 +376,27 @@ fun SyncedParagraphText(
     val pillVisible = targetRect != null && colors.highlightStyle != ReaderHighlightStyle.ACCENT_INK
     val animLeft by animateFloatAsState(
         targetValue = targetRect?.left ?: 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.84f),
+        animationSpec = tween(durationMillis = 36, easing = FastOutSlowInEasing),
         label = "pill_left"
     )
     val animRight by animateFloatAsState(
         targetValue = targetRect?.right ?: 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.84f),
+        animationSpec = tween(durationMillis = 36, easing = FastOutSlowInEasing),
         label = "pill_right"
     )
     val animTop by animateFloatAsState(
         targetValue = targetRect?.top ?: 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.88f),
+        animationSpec = tween(durationMillis = 36, easing = FastOutSlowInEasing),
         label = "pill_top"
     )
     val animBottom by animateFloatAsState(
         targetValue = targetRect?.bottom ?: 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.88f),
+        animationSpec = tween(durationMillis = 36, easing = FastOutSlowInEasing),
         label = "pill_bottom"
     )
     val pillAlpha by animateFloatAsState(
         targetValue = if (pillVisible) 1f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = tween(durationMillis = 50, easing = FastOutSlowInEasing),
         label = "pill_alpha"
     )
 

@@ -154,6 +154,7 @@ fun SavedScreen(
                     FrostedGlassSurface(
                         shape = RoundedCornerShape(28.dp),
                         style = FrostedGlassDefaults.elevatedCard(),
+                        useLocalHaze = false,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
@@ -235,6 +236,7 @@ private fun VaultGlassQuoteCard(
         style = FrostedGlassDefaults.card(
             accentBorderTint = accent
         ),
+        useLocalHaze = false,
         onClick = onOpen,
         modifier = Modifier
             .fillMaxWidth()

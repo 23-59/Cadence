@@ -48,6 +48,13 @@ class AppContainer(context: Context) {
         }
     }
 
+    val welcomeViewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return WelcomeViewModel(preferences) as T
+        }
+    }
+
     fun readerViewModelFactory(bookId: Long, startWordIndex: Int?): ViewModelProvider.Factory =
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")

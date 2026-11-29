@@ -169,7 +169,7 @@ fun LibraryScreen(
     var showAiSettingsSheet by remember { mutableStateOf(false) }
 
     val bottomClearance by animateDpAsState(
-        targetValue = if (hasMiniPlayer) 196.dp else 118.dp,
+        targetValue = if (hasMiniPlayer) 264.dp else 184.dp,
         label = "shelf_bottom_clearance"
     )
 
@@ -352,6 +352,7 @@ fun LibraryScreen(
                             FrostedGlassSurface(
                                 shape = RoundedCornerShape(24.dp),
                                 style = FrostedGlassDefaults.card(),
+                                useLocalHaze = false,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .widthIn(max = 680.dp)
@@ -443,8 +444,8 @@ fun LibraryScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onDeleteBook(book)
                         pendingDeleteBook = null
+                        onDeleteBook(book)
                     },
                     modifier = Modifier.testTag("confirm_delete_book_button")
                 ) {
@@ -489,7 +490,7 @@ private fun ShelfTopHeader(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -502,7 +503,7 @@ private fun ShelfTopHeader(
             )
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Instant 1-Tap Dark <-> Light Mode Toggle Pill
@@ -511,7 +512,7 @@ private fun ShelfTopHeader(
                     style = FrostedGlassDefaults.pill(accentBorderTint = themeSpec.secondary),
                     onClick = onToggleAppearanceMode,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(40.dp)
                         .minimumInteractiveComponentSize()
                         .semantics { contentDescription = appearanceToggleCd }
                         .testTag("library_theme_mode_toggle")
@@ -522,7 +523,7 @@ private fun ShelfTopHeader(
                         tint = themeSpec.secondary,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(19.dp)
+                            .size(18.dp)
                     )
                 }
 
@@ -532,7 +533,7 @@ private fun ShelfTopHeader(
                     style = FrostedGlassDefaults.pill(accentBorderTint = themeSpec.tertiary),
                     onClick = onToggleLanguage,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(40.dp)
                         .minimumInteractiveComponentSize()
                         .semantics { contentDescription = languageToggleCd }
                         .testTag("library_language_button")
@@ -541,7 +542,7 @@ private fun ShelfTopHeader(
                         text = if (isPersian) "EN" else "فا",
                         fontFamily = if (!isPersian) VazirmatnFontFamily else MaterialTheme.typography.labelLarge.fontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         letterSpacing = 0.sp,
                         color = themeSpec.tertiary,
                         modifier = Modifier.align(Alignment.Center)
@@ -555,7 +556,7 @@ private fun ShelfTopHeader(
                     style = FrostedGlassDefaults.pill(accentBorderTint = themeSpec.primary),
                     onClick = onOpenThemePicker,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(40.dp)
                         .minimumInteractiveComponentSize()
                         .semantics { contentDescription = themePickerCd }
                         .testTag("library_theme_picker_button")
@@ -566,7 +567,7 @@ private fun ShelfTopHeader(
                         tint = themeSpec.primary,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(19.dp)
+                            .size(18.dp)
                     )
                 }
             }
@@ -622,6 +623,7 @@ private fun ShelfGeminiSetupCard(
         FrostedGlassSurface(
             shape = RoundedCornerShape(18.dp),
             style = FrostedGlassDefaults.card(accentBorderTint = themeSpec.secondary),
+            useLocalHaze = false,
             onClick = { isExpanded = true },
             modifier = modifier.testTag("library_gemini_setup_card")
         ) {
@@ -700,6 +702,7 @@ private fun ShelfGeminiSetupCard(
                 isDark = isDark,
                 accentBorderTint = if (isKeySaved) themeSpec.secondary else themeSpec.tertiary
             ),
+            useLocalHaze = false,
             modifier = modifier.testTag("library_gemini_setup_card")
         ) {
             Column(
@@ -930,11 +933,10 @@ private fun ShelfGeminiSetupCard(
                     )
                 }
 
-                // Compact Single-Row Model Segmented Pill
-                Row(
+                // Compact Horizontal Model Selector Row
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.library_gemini_model_label),
@@ -943,29 +945,32 @@ private fun ShelfGeminiSetupCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .background(themeSpec.innerSurface)
-                            .border(1.dp, themeSpec.innerBorder, CircleShape)
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        GeminiModelOption.entries.forEach { model ->
+                        items(
+                            items = GeminiModelOption.entries,
+                            key = { it.storageKey }
+                        ) { model ->
                             val selected = model == currentModel
                             val accent = when (model) {
-                                GeminiModelOption.HYDROGEN -> themeSpec.primary
-                                GeminiModelOption.FLASH_LITE -> themeSpec.secondary
+                                GeminiModelOption.GEMINI_2_5_FLASH -> themeSpec.primary
+                                GeminiModelOption.GEMINI_2_5_FLASH_LITE -> themeSpec.secondary
+                                GeminiModelOption.GEMINI_2_5_PRO -> themeSpec.tertiary
+                                GeminiModelOption.GEMINI_2_0_FLASH -> themeSpec.secondary
+                                GeminiModelOption.HYDROGEN -> themeSpec.meshOrb2
+                                GeminiModelOption.FLASH_LITE -> themeSpec.primary
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = if (selected) accent.copy(alpha = 0.20f) else Color.Transparent,
-                                border = if (selected) BorderStroke(1.dp, accent.copy(alpha = 0.60f)) else null,
+                                color = if (selected) accent.copy(alpha = 0.22f) else themeSpec.innerSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) accent.copy(alpha = 0.65f) else themeSpec.innerBorder
+                                ),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(32.dp)
                                     .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .clickable {
@@ -975,9 +980,7 @@ private fun ShelfGeminiSetupCard(
                                     .testTag("library_gemini_model_${model.storageKey}")
                             ) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
@@ -995,8 +998,7 @@ private fun ShelfGeminiSetupCard(
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -1123,6 +1125,7 @@ private fun ReadingInsightsSummaryCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(24.dp),
         style = FrostedGlassDefaults.card(accentBorderTint = themeSpec.secondary),
+        useLocalHaze = false,
         onClick = onClick,
         modifier = modifier.testTag("library_insights_summary_card")
     ) {
@@ -1374,6 +1377,7 @@ private fun EmptyShelfShowcase(
             FrostedGlassSurface(
                 shape = RoundedCornerShape(30.dp),
                 style = FrostedGlassDefaults.elevatedCard(),
+                useLocalHaze = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("library_empty_card")
@@ -1479,6 +1483,7 @@ private fun QuickGlassActionCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(24.dp),
         style = FrostedGlassDefaults.card(),
+        useLocalHaze = false,
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
@@ -1552,6 +1557,7 @@ private fun FeaturedGlassSpotlightCard(
         style = FrostedGlassDefaults.elevatedCard(
             accentBorderTint = coverAccent
         ),
+        useLocalHaze = false,
         onClick = onOpen,
         modifier = modifier.testTag("featured_book_card")
     ) {
@@ -1743,6 +1749,7 @@ private fun RecentReadsSection(
             FrostedGlassSurface(
                 shape = RoundedCornerShape(22.dp),
                 style = FrostedGlassDefaults.card(),
+                useLocalHaze = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("recent_empty_card")
@@ -1807,6 +1814,7 @@ private fun RecentBookProgressCard(
         style = FrostedGlassDefaults.card(
             accentBorderTint = coverAccent.copy(alpha = 0.45f)
         ),
+        useLocalHaze = false,
         onClick = onOpen,
         modifier = modifier
             .fillMaxWidth()
@@ -1957,6 +1965,7 @@ private fun FolioGlassGridCard(
     FrostedGlassSurface(
         shape = RoundedCornerShape(24.dp),
         style = FrostedGlassDefaults.card(),
+        useLocalHaze = false,
         onClick = onOpen,
         modifier = modifier.testTag("book_card_${book.id}")
     ) {

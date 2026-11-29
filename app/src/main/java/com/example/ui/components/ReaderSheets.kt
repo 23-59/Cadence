@@ -1784,7 +1784,7 @@ fun AppearanceSheet(
 }
 
 @Composable
-private fun CadenceHapticsSelectorSection(
+fun CadenceHapticsSelectorSection(
     currentMode: CadenceHapticMode,
     themeSpec: AppThemeSpec,
     onSelectMode: (CadenceHapticMode) -> Unit

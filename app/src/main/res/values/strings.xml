@@ -224,15 +224,31 @@
     <string name="ai_test_connection_enter_key">Enter an API key first to test the connection.</string>
     <string name="ai_api_key_missing_error">Add your manual Gemini API key in AI Settings to run this feature.</string>
     <string name="ai_api_key_footer_note">Stored locally on your device. Requests go directly to Gemini using your personal key.</string>
-    <string name="ai_model_section_title">Low-Cost Gemini Model</string>
+    <string name="ai_model_section_title">Gemini Model</string>
+    <string name="ai_model_flash_2_5_name">Gemini 2.5 Flash</string>
+    <string name="ai_model_flash_2_5_short">2.5 Flash</string>
+    <string name="ai_model_flash_2_5_tier">RECOMMENDED</string>
+    <string name="ai_model_flash_2_5_desc">Fast, accurate flagship model for audio sync, OCR &amp; analysis</string>
+    <string name="ai_model_flash_lite_2_5_name">Gemini 2.5 Flash-Lite</string>
+    <string name="ai_model_flash_lite_2_5_short">2.5 Lite</string>
+    <string name="ai_model_flash_lite_2_5_tier">LOW COST</string>
+    <string name="ai_model_flash_lite_2_5_desc">Lightweight, rapid-response option for quick tasks and alignment</string>
+    <string name="ai_model_pro_2_5_name">Gemini 2.5 Pro</string>
+    <string name="ai_model_pro_2_5_short">2.5 Pro</string>
+    <string name="ai_model_pro_2_5_tier">HIGH PRECISION</string>
+    <string name="ai_model_pro_2_5_desc">Deep reasoning model for complex texts and long voiceover alignment</string>
+    <string name="ai_model_flash_2_0_name">Gemini 2.0 Flash</string>
+    <string name="ai_model_flash_2_0_short">2.0 Flash</string>
+    <string name="ai_model_flash_2_0_tier">STABLE</string>
+    <string name="ai_model_flash_2_0_desc">Dependable previous-generation model when newer tiers are busy</string>
     <string name="ai_model_hydrogen_name">Gemini 4 Hydrogen</string>
     <string name="ai_model_hydrogen_short">Hydrogen</string>
-    <string name="ai_model_hydrogen_tier">BALANCED</string>
-    <string name="ai_model_hydrogen_desc">Low-cost Gemini 4 model for summaries, OCR &amp; audio sync</string>
+    <string name="ai_model_hydrogen_tier">EXPERIMENTAL</string>
+    <string name="ai_model_hydrogen_desc">Preview Gemini 4 model (may experience high demand)</string>
     <string name="ai_model_flash_lite_name">Gemini 3.5 Flash-Lite</string>
-    <string name="ai_model_flash_lite_short">Flash Lite</string>
+    <string name="ai_model_flash_lite_short">3.5 Lite</string>
     <string name="ai_model_flash_lite_tier">ULTRA-FAST</string>
-    <string name="ai_model_flash_lite_desc">Ultra-fast, lightweight low-cost workhorse model</string>
+    <string name="ai_model_flash_lite_desc">Lightweight preview workhorse model</string>
 
     <!-- Import & Sync Studio Screen -->
     <string name="import_overline">LIQUID SYNC STUDIO</string>
@@ -439,6 +455,7 @@
     <string name="gemini_error_invalid_api_key">Invalid Gemini API key. Check your key in AI Settings.</string>
     <string name="gemini_error_unauthorized">Gemini API key was rejected or lacks permission. Check AI Settings.</string>
     <string name="gemini_error_rate_limited">Gemini API rate limit reached for this key. Try switching models or retry shortly.</string>
+    <string name="gemini_error_high_demand">This model is experiencing high demand right now. Try again shortly or switch to another model in AI Settings.</string>
     <string name="gemini_error_http">Gemini API error (HTTP %1$s).</string>
     <string name="gemini_error_missing_paragraphs">Transcription JSON missing paragraphs array.</string>
     <string name="gemini_error_no_spoken_words">No spoken words were detected in the audio file.</string>
@@ -503,4 +520,16 @@
     <string name="retry">Retry</string>
     <string name="close">Close</string>
     <string name="selected">Selected</string>
+
+    <!-- Welcome & Language/Theme Settings -->
+    <string name="welcome_badge_new">WELCOME</string>
+    <string name="welcome_title">Welcome to Cadence</string>
+    <string name="welcome_subtitle">Synchronize voiceovers with living typography, tailor your theme, and read effortlessly in English or Persian.</string>
+    <string name="welcome_skip_cta">Skip</string>
+    <string name="welcome_enter_library_cta">Save &amp; Enter Library</string>
+    <string name="welcome_quick_setup_overline">ESSENTIAL SETTINGS</string>
+    <string name="welcome_quick_setup_title">Language &amp; Theme</string>
+    <string name="welcome_quick_setup_sub">Choose your preferred language, light or dark appearance, and color palette.</string>
+    <string name="welcome_section_atmosphere_title">Language &amp; Atmosphere</string>
+    <string name="welcome_section_atmosphere_sub">Choose app language, dark or light theme, and liquid glass palette.</string>
 </resources>

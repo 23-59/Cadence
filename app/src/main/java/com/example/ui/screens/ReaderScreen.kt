@@ -129,6 +129,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.local.SyncedWordEntity
 import com.example.data.preferences.CadenceHapticMode
 import com.example.data.preferences.ReaderFontStyle
 import com.example.network.TranscriptionStage
@@ -815,7 +816,41 @@ fun ReaderScreen(
                             },
                         contentAlignment = Alignment.TopCenter
                     ) {
-                LazyColumn(
+                    val currentChromeVisible by rememberUpdatedState(chromeVisible)
+                    val currentIsVoiceActive by rememberUpdatedState(isVoiceActive)
+                    val currentHapticMode by rememberUpdatedState(prefs.cadenceHapticMode)
+                    val onWordTapStable = remember(viewModel) {
+                        { tappedWord: SyncedWordEntity ->
+                            if (currentPopover != null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.extendSelectionToWord(tappedWord)
+                            } else if (!currentChromeVisible) {
+                                chromeVisible = true
+                            } else if (currentIsVoiceActive) {
+                                if (currentHapticMode != CadenceHapticMode.OFF) {
+                                    CadenceHaptics.performSubtleWordTick(view)
+                                }
+                                autoScrollPausedByUser = false
+                                viewModel.seekToWord(tappedWord.wordIndex)
+                            } else {
+                                chromeVisible = false
+                            }
+                        }
+                    }
+                    val onWordLongPressStable = remember(viewModel) {
+                        { pressedWord: SyncedWordEntity ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.openWordPopover(pressedWord)
+                        }
+                    }
+                    val onWordSelectionDragStable = remember(viewModel) {
+                        { anchorWord: SyncedWordEntity, currentWord: SyncedWordEntity ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.updateSelectionDrag(anchorWord, currentWord)
+                        }
+                    }
+
+                    LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
@@ -851,10 +886,16 @@ fun ReaderScreen(
                         items = uiState.paragraphs,
                         key = { _, p -> p.paragraphIndex }
                     ) { _, paragraph ->
+                        val activeWord = playback.activeWordIndex
+                        val paragraphActiveWord = when {
+                            activeWord < paragraph.startWordIndex -> -1
+                            activeWord > paragraph.endWordIndex -> Int.MAX_VALUE
+                            else -> activeWord
+                        }
                         SyncedParagraphText(
                             paragraphIndex = paragraph.paragraphIndex,
                             words = paragraph.words,
-                            activeWordIndex = playback.activeWordIndex,
+                            activeWordIndex = paragraphActiveWord,
                             highlightActiveWord = isVoiceActive,
                             selectedRange = uiState.wordPopover?.selectedRange,
                             activeDragHandle = activeDragHandle,
@@ -862,30 +903,9 @@ fun ReaderScreen(
                             selectionRegistry = selectionRegistry,
                             textStyle = proseTextStyle,
                             colors = readerColors,
-                            onWordTap = { tappedWord ->
-                                if (uiState.wordPopover != null) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.extendSelectionToWord(tappedWord)
-                                } else if (!chromeVisible) {
-                                    chromeVisible = true
-                                } else if (isVoiceActive) {
-                                    if (prefs.cadenceHapticMode != CadenceHapticMode.OFF) {
-                                        CadenceHaptics.performSubtleWordTick(view)
-                                    }
-                                    autoScrollPausedByUser = false
-                                    viewModel.seekToWord(tappedWord.wordIndex)
-                                } else {
-                                    chromeVisible = false
-                                }
-                            },
-                            onWordLongPress = { pressedWord ->
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.openWordPopover(pressedWord)
-                            },
-                            onWordSelectionDrag = { anchorWord, currentWord ->
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.updateSelectionDrag(anchorWord, currentWord)
-                            },
+                            onWordTap = onWordTapStable,
+                            onWordLongPress = onWordLongPressStable,
+                            onWordSelectionDrag = onWordSelectionDragStable,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1613,6 +1633,7 @@ private fun ReaderGlassMasthead(
             isDark = colors.isDark,
             tintColor = if (colors.isDark) Color(0xFF281232) else Color(0xFFFFF8F5),
             alphaFill = if (colors.isDark) 0.48f else 0.72f,
+            useLocalHaze = false,
             modifier = Modifier.graphicsLayer { alpha = uiChromeAlpha }
         ) {
             Text(
@@ -1671,7 +1692,8 @@ private fun ReaderTextSummaryCard(
             shape = CircleShape,
             isDark = colors.isDark,
             tintColor = if (colors.isDark) Color(0xFF281232) else Color(0xFFFFF8F5),
-            alphaFill = if (colors.isDark) 0.42f else 0.66f
+            alphaFill = if (colors.isDark) 0.42f else 0.66f,
+            useLocalHaze = false
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

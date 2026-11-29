@@ -41,9 +41,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NetworkCheck
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -101,24 +103,40 @@ import kotlin.math.sin
 
 @Composable
 fun GeminiModelOption.localizedShortName(): String = when (this) {
+    GeminiModelOption.GEMINI_2_5_FLASH -> stringResource(R.string.ai_model_flash_2_5_short)
+    GeminiModelOption.GEMINI_2_5_FLASH_LITE -> stringResource(R.string.ai_model_flash_lite_2_5_short)
+    GeminiModelOption.GEMINI_2_5_PRO -> stringResource(R.string.ai_model_pro_2_5_short)
+    GeminiModelOption.GEMINI_2_0_FLASH -> stringResource(R.string.ai_model_flash_2_0_short)
     GeminiModelOption.HYDROGEN -> stringResource(R.string.ai_model_hydrogen_short)
     GeminiModelOption.FLASH_LITE -> stringResource(R.string.ai_model_flash_lite_short)
 }
 
 @Composable
 fun GeminiModelOption.localizedDisplayName(): String = when (this) {
+    GeminiModelOption.GEMINI_2_5_FLASH -> stringResource(R.string.ai_model_flash_2_5_name)
+    GeminiModelOption.GEMINI_2_5_FLASH_LITE -> stringResource(R.string.ai_model_flash_lite_2_5_name)
+    GeminiModelOption.GEMINI_2_5_PRO -> stringResource(R.string.ai_model_pro_2_5_name)
+    GeminiModelOption.GEMINI_2_0_FLASH -> stringResource(R.string.ai_model_flash_2_0_name)
     GeminiModelOption.HYDROGEN -> stringResource(R.string.ai_model_hydrogen_name)
     GeminiModelOption.FLASH_LITE -> stringResource(R.string.ai_model_flash_lite_name)
 }
 
 @Composable
 fun GeminiModelOption.localizedDescription(): String = when (this) {
+    GeminiModelOption.GEMINI_2_5_FLASH -> stringResource(R.string.ai_model_flash_2_5_desc)
+    GeminiModelOption.GEMINI_2_5_FLASH_LITE -> stringResource(R.string.ai_model_flash_lite_2_5_desc)
+    GeminiModelOption.GEMINI_2_5_PRO -> stringResource(R.string.ai_model_pro_2_5_desc)
+    GeminiModelOption.GEMINI_2_0_FLASH -> stringResource(R.string.ai_model_flash_2_0_desc)
     GeminiModelOption.HYDROGEN -> stringResource(R.string.ai_model_hydrogen_desc)
     GeminiModelOption.FLASH_LITE -> stringResource(R.string.ai_model_flash_lite_desc)
 }
 
 @Composable
-private fun GeminiModelOption.localizedTierLabel(): String = when (this) {
+fun GeminiModelOption.localizedTierLabel(): String = when (this) {
+    GeminiModelOption.GEMINI_2_5_FLASH -> stringResource(R.string.ai_model_flash_2_5_tier)
+    GeminiModelOption.GEMINI_2_5_FLASH_LITE -> stringResource(R.string.ai_model_flash_lite_2_5_tier)
+    GeminiModelOption.GEMINI_2_5_PRO -> stringResource(R.string.ai_model_pro_2_5_tier)
+    GeminiModelOption.GEMINI_2_0_FLASH -> stringResource(R.string.ai_model_flash_2_0_tier)
     GeminiModelOption.HYDROGEN -> stringResource(R.string.ai_model_hydrogen_tier)
     GeminiModelOption.FLASH_LITE -> stringResource(R.string.ai_model_flash_lite_tier)
 }
@@ -150,25 +168,8 @@ fun GeminiAiSettingsSheet(
     val isKeySaved = currentApiKey.isNotBlank()
     val maskedSavedKey = remember(currentApiKey) { formatMaskedGeminiKey(currentApiKey) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "gemini_sheet_aura")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "gemini_sheet_wave_phase"
-    )
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.48f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "gemini_sheet_status_pulse"
-    )
+    val wavePhase = 0.65f
+    val pulseAlpha = 0.92f
 
     CadenceModalBottomSheet(
         onDismissRequest = {
@@ -727,11 +728,19 @@ fun GeminiAiSettingsSheet(
                 GeminiModelOption.entries.forEach { model ->
                     val selected = model == currentModel
                     val modelAccent = when (model) {
-                        GeminiModelOption.HYDROGEN -> themeSpec.primary
-                        GeminiModelOption.FLASH_LITE -> themeSpec.secondary
+                        GeminiModelOption.GEMINI_2_5_FLASH -> themeSpec.primary
+                        GeminiModelOption.GEMINI_2_5_FLASH_LITE -> themeSpec.secondary
+                        GeminiModelOption.GEMINI_2_5_PRO -> themeSpec.tertiary
+                        GeminiModelOption.GEMINI_2_0_FLASH -> themeSpec.secondary
+                        GeminiModelOption.HYDROGEN -> themeSpec.meshOrb2
+                        GeminiModelOption.FLASH_LITE -> themeSpec.primary
                     }
                     val modelIcon = when (model) {
-                        GeminiModelOption.HYDROGEN -> Icons.Rounded.AutoAwesome
+                        GeminiModelOption.GEMINI_2_5_FLASH -> Icons.Rounded.Bolt
+                        GeminiModelOption.GEMINI_2_5_FLASH_LITE -> Icons.Rounded.Speed
+                        GeminiModelOption.GEMINI_2_5_PRO -> Icons.Rounded.AutoAwesome
+                        GeminiModelOption.GEMINI_2_0_FLASH -> Icons.Rounded.VerifiedUser
+                        GeminiModelOption.HYDROGEN -> Icons.Rounded.GraphicEq
                         GeminiModelOption.FLASH_LITE -> Icons.Rounded.Bolt
                     }
                     val cardScale by animateFloatAsState(

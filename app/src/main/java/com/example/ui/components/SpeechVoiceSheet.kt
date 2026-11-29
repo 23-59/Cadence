@@ -99,7 +99,8 @@ fun SpeechVoiceSheet(
     onDeleteCustomVoice: (String) -> Unit,
     onPreviewVoice: (sampleText: String, enginePackage: String, voiceName: String, pitch: Float, speedMultiplier: Float) -> Unit,
     onStopPreview: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    showPlaybackControls: Boolean = true
 ) {
     val activeSpec = LocalAppThemeSpec.current
     val activeLocale = LocalActiveLocale.current
@@ -275,6 +276,7 @@ fun SpeechVoiceSheet(
             }
 
             // Playback Source Switcher OR Direct Read-Aloud Trigger
+            if (showPlaybackControls) {
             if (bookHasAudio) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -342,6 +344,7 @@ fun SpeechVoiceSheet(
                         )
                     }
                 }
+            }
             }
 
             // Speech Synthesis Engine Picker

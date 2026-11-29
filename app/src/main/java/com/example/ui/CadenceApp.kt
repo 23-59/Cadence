@@ -5,14 +5,20 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -68,7 +74,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,9 +104,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.R
+import com.example.audio.GlobalPlaybackController
 import com.example.audio.GlobalPlaybackState
+import com.example.data.local.BookSourceType
 import com.example.data.preferences.AppAppearanceMode
 import com.example.data.preferences.AppLanguage
+import com.example.data.preferences.AppThemePalette
 import com.example.data.preferences.ReaderThemeMode
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.FrostedGlassDefaults
@@ -115,6 +126,7 @@ import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.SavedScreen
+import com.example.ui.screens.WelcomeScreen
 import com.example.ui.theme.CadenceTheme
 import com.example.ui.theme.LocalActiveLocale
 import com.example.ui.theme.LocalAppThemeSpec
@@ -128,14 +140,15 @@ import com.example.viewmodel.InsightsViewModel
 import com.example.viewmodel.LibraryViewModel
 import com.example.viewmodel.ReaderViewModel
 import com.example.viewmodel.SavedViewModel
-import dev.chrisbanes.haze.HazeProgressive
+import com.example.viewmodel.WelcomeViewModel
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 object CadenceRoutes {
+    const val WELCOME_ONBOARDING = "welcome_onboarding"
     const val LIBRARY = "library"
     const val IMPORT = "import"
     const val SAVED = "saved"
@@ -183,25 +196,89 @@ private val TopDestinations = listOf(
     )
 )
 
+private data class AppShellPrefs(
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    val appAppearanceMode: AppAppearanceMode = AppAppearanceMode.DARK,
+    val appThemePalette: AppThemePalette = AppThemePalette.LIQUID_SUNSET,
+    val readerThemeMode: ReaderThemeMode = ReaderThemeMode.DEEP_NIGHT,
+    val hasCompletedOnboarding: Boolean = false
+)
+
 @Composable
 fun CadenceApp(container: AppContainer) {
     val libraryViewModel: LibraryViewModel = viewModel(factory = container.libraryViewModelFactory)
     val importViewModel: ImportViewModel = viewModel(factory = container.importViewModelFactory)
     val savedViewModel: SavedViewModel = viewModel(factory = container.savedViewModelFactory)
 
-    val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
-    val importState by importViewModel.uiState.collectAsStateWithLifecycle()
-    val savedState by savedViewModel.uiState.collectAsStateWithLifecycle()
-    val globalPlayback by container.playbackController.state.collectAsStateWithLifecycle()
+    val shellPrefsFlow = remember(container) {
+        container.preferences.preferencesFlow
+            .map { prefs ->
+                AppShellPrefs(
+                    appLanguage = prefs.appLanguage,
+                    appAppearanceMode = prefs.appAppearanceMode,
+                    appThemePalette = prefs.appThemePalette,
+                    readerThemeMode = prefs.themeMode,
+                    hasCompletedOnboarding = prefs.hasCompletedOnboarding
+                )
+            }
+            .distinctUntilChanged()
+    }
+    val savedCountFlow = remember(container) {
+        container.repository.allSavedPassages
+            .map { it.size }
+            .distinctUntilChanged()
+    }
+    val hasActiveAudioFlow = remember(container) {
+        container.playbackController.state
+            .map { it.hasActiveAudioSession }
+            .distinctUntilChanged()
+    }
+    val accentHexPairFlow = remember(container) {
+        val activeHexFlow = container.playbackController.state
+            .map { it.activeBook?.let { b -> b.accentColorHex to b.secondaryColorHex } }
+            .distinctUntilChanged()
+        val featuredHexFlow = container.repository.allBooks
+            .map { books ->
+                val userBooks = books.filter { it.sourceType != BookSourceType.STARTER }
+                val featured = userBooks.firstOrNull { it.lastWordIndex > 0 } ?: userBooks.firstOrNull()
+                featured?.let { it.accentColorHex to it.secondaryColorHex }
+            }
+            .distinctUntilChanged()
+        combine(activeHexFlow, featuredHexFlow) { active, featured -> active ?: featured }
+            .distinctUntilChanged()
+    }
+
+    val shellPrefsOrNull by shellPrefsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val shellPrefs = shellPrefsOrNull
+    if (shellPrefs == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0B0A10))
+        )
+        return
+    }
+
+    val savedCount by savedCountFlow.collectAsStateWithLifecycle(initialValue = 0)
+    val hasActiveAudioSession by hasActiveAudioFlow.collectAsStateWithLifecycle(initialValue = false)
+    val accentHexPair by accentHexPairFlow.collectAsStateWithLifecycle(initialValue = null)
+
+    val startDestination = remember {
+        if (shellPrefs.hasCompletedOnboarding) {
+            CadenceRoutes.LIBRARY
+        } else {
+            CadenceRoutes.WELCOME_ONBOARDING
+        }
+    }
 
     val navController = rememberNavController()
     val backdropHazeState = remember { HazeState() }
     val navHazeState = remember { HazeState() }
 
-    ProvideAppLocaleAndDirection(appLanguage = libraryState.preferences.appLanguage) {
+    ProvideAppLocaleAndDirection(appLanguage = shellPrefs.appLanguage) {
         val isPersian = LocalIsPersianLocale.current
         val systemInDark = isSystemInDarkTheme()
-        val isDarkTheme = when (libraryState.preferences.appAppearanceMode) {
+        val isDarkTheme = when (shellPrefs.appAppearanceMode) {
             AppAppearanceMode.DARK -> true
             AppAppearanceMode.LIGHT -> false
             AppAppearanceMode.SYSTEM -> systemInDark
@@ -210,20 +287,24 @@ fun CadenceApp(container: AppContainer) {
             libraryViewModel.syncDemoIntroBookForLocale(isPersian)
         }
         CadenceTheme(
-            themePalette = libraryState.preferences.appThemePalette,
+            themePalette = shellPrefs.appThemePalette,
             isDark = isDarkTheme,
             isPersian = isPersian
         ) {
             val themeSpec = LocalAppThemeSpec.current
             val backStackEntry by navController.currentBackStackEntryAsState()
-            val currentRoute = backStackEntry?.destination?.route
+            val currentRoute = backStackEntry?.destination?.route ?: startDestination
             val isTopLevel = currentRoute in setOf(
                 CadenceRoutes.LIBRARY,
                 CadenceRoutes.IMPORT,
                 CadenceRoutes.SAVED
             )
+            var lastTopLevelRoute by remember { mutableStateOf(CadenceRoutes.LIBRARY) }
+            if (isTopLevel) {
+                lastTopLevelRoute = currentRoute
+            }
             val isCurrentScreenDark = if (currentRoute == CadenceRoutes.READER_PATTERN) {
-                libraryState.preferences.themeMode == ReaderThemeMode.DEEP_NIGHT
+                shellPrefs.readerThemeMode == ReaderThemeMode.DEEP_NIGHT
             } else {
                 isDarkTheme
             }
@@ -238,32 +319,35 @@ fun CadenceApp(container: AppContainer) {
                 }
             }
 
-            val navigateTopLevel: (String) -> Unit = { targetRoute ->
-                navController.navigate(targetRoute) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        saveState = true
+            val navigateTopLevel: (String) -> Unit = remember(navController) {
+                { targetRoute ->
+                    navController.navigate(targetRoute) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
                     }
-                    launchSingleTop = true
-                    restoreState = true
                 }
             }
 
-            val onQuickAddVolume: () -> Unit = {
-                importViewModel.selectMode(ImportMode.PDF_TEXT)
-                navigateTopLevel(CadenceRoutes.IMPORT)
+            val onQuickAddVolume: () -> Unit = remember(importViewModel, navigateTopLevel) {
+                {
+                    importViewModel.selectMode(ImportMode.PDF_TEXT)
+                    navigateTopLevel(CadenceRoutes.IMPORT)
+                }
             }
 
         // Dynamic cover-synced mesh accents harmonizing with the active user-selected theme palette
-        val accentBook = globalPlayback.activeBook ?: libraryState.featuredBook
-        val orb1 = accentBook?.let { parseHexColor(it.accentColorHex, themeSpec.meshOrb1) } ?: themeSpec.meshOrb1
+        val orb1 = accentHexPair?.first?.let { parseHexColor(it, themeSpec.meshOrb1) } ?: themeSpec.meshOrb1
         val orb2 = themeSpec.meshOrb2
         val orb3 = themeSpec.meshOrb3
-        val orb4 = accentBook?.let { parseHexColor(it.secondaryColorHex, themeSpec.meshOrb4) } ?: themeSpec.meshOrb4
+        val orb4 = accentHexPair?.second?.let { parseHexColor(it, themeSpec.meshOrb4) } ?: themeSpec.meshOrb4
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavigationRail = maxWidth >= 640.dp
-            val showMiniPlayer = isTopLevel && globalPlayback.hasActiveAudioSession
-            val showDockedFab = isTopLevel && currentRoute != CadenceRoutes.IMPORT
+            val showMiniPlayer = hasActiveAudioSession
+            val showDockedFab = lastTopLevelRoute == CadenceRoutes.LIBRARY
 
             Box(modifier = Modifier.fillMaxSize()) {
                 // LAYER A: Haze Source for Bottom Navigation & Mini-Player (mesh + scrolling content)
@@ -294,10 +378,20 @@ fun CadenceApp(container: AppContainer) {
                                     .fillMaxSize()
                                     .padding(innerPadding)
                             ) {
-                                if (isTopLevel && useNavigationRail) {
+                                AnimatedVisibility(
+                                    visible = isTopLevel && useNavigationRail,
+                                    enter = fadeIn(tween(200)) + expandHorizontally(
+                                        expandFrom = Alignment.Start,
+                                        animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                    ),
+                                    exit = fadeOut(tween(150)) + shrinkHorizontally(
+                                        shrinkTowards = Alignment.Start,
+                                        animationSpec = tween(180, easing = FastOutSlowInEasing)
+                                    )
+                                ) {
                                     FrostedHazeNavigationRail(
                                         currentRoute = currentRoute,
-                                        savedCount = libraryState.savedCount,
+                                        savedCount = savedCount,
                                         hazeState = backdropHazeState,
                                         showAddFab = showDockedFab,
                                         onAddVolume = onQuickAddVolume,
@@ -308,9 +402,31 @@ fun CadenceApp(container: AppContainer) {
                                 Box(modifier = Modifier.weight(1f)) {
                                     NavHost(
                                         navController = navController,
-                                        startDestination = CadenceRoutes.LIBRARY
+                                        startDestination = startDestination,
+                                        enterTransition = { fadeIn(tween(200)) },
+                                        exitTransition = { fadeOut(tween(160)) },
+                                        popEnterTransition = { fadeIn(tween(200)) },
+                                        popExitTransition = { fadeOut(tween(160)) }
                                     ) {
+                                        composable(CadenceRoutes.WELCOME_ONBOARDING) {
+                                            val welcomeViewModel: WelcomeViewModel = viewModel(
+                                                factory = container.welcomeViewModelFactory
+                                            )
+                                            val welcomeState by welcomeViewModel.uiState.collectAsStateWithLifecycle()
+                                            WelcomeScreen(
+                                                uiState = welcomeState,
+                                                viewModel = welcomeViewModel,
+                                                onContinueToLibrary = {
+                                                    navController.navigate(CadenceRoutes.LIBRARY) {
+                                                        popUpTo(CadenceRoutes.WELCOME_ONBOARDING) { inclusive = true }
+                                                        launchSingleTop = true
+                                                    }
+                                                }
+                                            )
+                                        }
+
                                         composable(CadenceRoutes.LIBRARY) {
+                                            val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
                                             LibraryScreen(
                                                 uiState = libraryState,
                                                 hasMiniPlayer = showMiniPlayer,
@@ -362,6 +478,7 @@ fun CadenceApp(container: AppContainer) {
                                         }
 
                                         composable(CadenceRoutes.IMPORT) {
+                                            val importState by importViewModel.uiState.collectAsStateWithLifecycle()
                                             ImportScreen(
                                                 uiState = importState,
                                                 hasMiniPlayer = showMiniPlayer,
@@ -373,6 +490,7 @@ fun CadenceApp(container: AppContainer) {
                                         }
 
                                         composable(CadenceRoutes.SAVED) {
+                                            val savedState by savedViewModel.uiState.collectAsStateWithLifecycle()
                                             SavedScreen(
                                                 uiState = savedState,
                                                 hasMiniPlayer = showMiniPlayer,
@@ -418,103 +536,127 @@ fun CadenceApp(container: AppContainer) {
                     }
                 }
 
-                // LAYER B: Sibling Haze-Blurred Persistent Mini-Player + Redesigned Bottom Navigation + Relocated Docked FAB
-                if (isTopLevel) {
-                    // Progressive Haze edge softening veil along the bottom safe zone
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(if (showMiniPlayer) 204.dp else 128.dp)
-                            .hazeEffect(
-                                state = navHazeState,
-                                style = HazeStyle(
-                                    backgroundColor = themeSpec.baseDark,
-                                    tints = listOf(
-                                        HazeTint(
-                                            themeSpec.baseDark.copy(
-                                                alpha = if (isDarkTheme) 0.28f else 0.56f
-                                            )
+                // LAYER B: Sibling Haze-Blurred Persistent Mini-Player + Full-Width Bottom Navigation + Elevated FAB
+                AnimatedVisibility(
+                    visible = isTopLevel && (!useNavigationRail || showMiniPlayer),
+                    enter = fadeIn(tween(200)) + slideInVertically(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing)
+                    ) { it / 2 },
+                    exit = fadeOut(tween(150)) + slideOutVertically(
+                        animationSpec = tween(180, easing = FastOutSlowInEasing)
+                    ) { it / 2 },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        // Lightweight gradient scrim along the bottom safe zone (avoids an extra full-width Haze blur pass)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(if (showMiniPlayer) 224.dp else 148.dp)
+                                .background(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            themeSpec.baseDark.copy(alpha = if (isDarkTheme) 0.56f else 0.74f)
                                         )
-                                    ),
-                                    blurRadius = 22.dp,
-                                    noiseFactor = if (isDarkTheme) 0.04f else 0.02f
+                                    )
                                 )
-                            ) {
-                                progressive = HazeProgressive.verticalGradient(
-                                    startIntensity = 0f,
-                                    endIntensity = 0.90f
-                                )
-                            }
-                    )
+                        )
 
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AnimatedVisibility(
-                            visible = showMiniPlayer,
-                            enter = fadeIn() + slideInVertically { it / 2 },
-                            exit = fadeOut() + slideOutVertically { it / 2 }
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .widthIn(max = 460.dp)
+                                .fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            FrostedMiniPlayer(
-                                playbackState = globalPlayback,
-                                hazeState = navHazeState,
-                                onOpenReader = {
-                                    globalPlayback.activeBook?.let { book ->
-                                        navController.navigate(CadenceRoutes.reader(book.id))
-                                    }
-                                },
-                                onTogglePlayPause = container.playbackController::togglePlayPause,
-                                onDismissSession = container.playbackController::stopAndClearSession,
-                                modifier = Modifier.widthIn(max = 460.dp)
-                            )
-                        }
-
-                        if (!useNavigationRail) {
-                            Row(
-                                modifier = Modifier.widthIn(max = 460.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                HazeGlassBottomNavigation(
-                                    currentRoute = currentRoute,
-                                    savedCount = libraryState.savedCount,
-                                    hazeState = navHazeState,
-                                    onSelectRoute = navigateTopLevel,
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                // Relocated FAB: Docked cleanly beside the Haze Bottom Navigation pill
-                                // for natural thumb reach with zero occlusion of Shelf cards or Mini-Player
+                            if (!useNavigationRail) {
                                 AnimatedVisibility(
                                     visible = showDockedFab,
-                                    enter = fadeIn() + scaleIn(initialScale = 0.82f),
-                                    exit = fadeOut() + scaleOut(targetScale = 0.82f)
+                                    enter = fadeIn(animationSpec = tween(180)) +
+                                        scaleIn(
+                                            initialScale = 0.82f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )
+                                        ) +
+                                        expandVertically(
+                                            expandFrom = Alignment.Bottom,
+                                            animationSpec = tween(200, easing = FastOutSlowInEasing)
+                                        ),
+                                    exit = fadeOut(animationSpec = tween(140)) +
+                                        scaleOut(
+                                            targetScale = 0.82f,
+                                            animationSpec = tween(160, easing = FastOutSlowInEasing)
+                                        ) +
+                                        shrinkVertically(
+                                            shrinkTowards = Alignment.Bottom,
+                                            animationSpec = tween(180, easing = FastOutSlowInEasing)
+                                        ),
+                                    modifier = Modifier.align(Alignment.End)
                                 ) {
-                                    LiquidGradientButtonBox(
-                                        onClick = onQuickAddVolume,
-                                        shape = CircleShape,
-                                        modifier = Modifier
-                                            .size(64.dp)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("library_add_book_fab")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = stringResource(R.string.library_add_book_fab),
-                                            tint = Color.White,
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        LiquidGradientButtonBox(
+                                            onClick = onQuickAddVolume,
+                                            shape = CircleShape,
                                             modifier = Modifier
-                                                .align(Alignment.Center)
-                                                .size(28.dp)
-                                        )
+                                                .size(56.dp)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("library_add_book_fab")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = stringResource(R.string.library_add_book_fab),
+                                                tint = Color.White,
+                                                modifier = Modifier
+                                                    .align(Alignment.Center)
+                                                    .size(26.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.height(12.dp))
                                     }
                                 }
+                            }
+
+                            AnimatedVisibility(
+                                visible = showMiniPlayer,
+                                enter = fadeIn(tween(180)) +
+                                    expandVertically(
+                                        expandFrom = Alignment.Bottom,
+                                        animationSpec = tween(200, easing = FastOutSlowInEasing)
+                                    ),
+                                exit = fadeOut(tween(140)) +
+                                    shrinkVertically(
+                                        shrinkTowards = Alignment.Bottom,
+                                        animationSpec = tween(180, easing = FastOutSlowInEasing)
+                                    )
+                            ) {
+                                Column {
+                                    FrostedMiniPlayerHost(
+                                        playbackController = container.playbackController,
+                                        hazeState = navHazeState,
+                                        onOpenReader = { bookId ->
+                                            navController.navigate(CadenceRoutes.reader(bookId))
+                                        }
+                                    )
+                                    if (!useNavigationRail) {
+                                        Spacer(Modifier.height(10.dp))
+                                    }
+                                }
+                            }
+
+                            if (!useNavigationRail) {
+                                HazeGlassBottomNavigation(
+                                    currentRoute = currentRoute,
+                                    savedCount = savedCount,
+                                    hazeState = navHazeState,
+                                    onSelectRoute = navigateTopLevel,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }
@@ -547,25 +689,35 @@ private fun FrostedHazeNavigationRail(
             .statusBarsPadding()
     ) {
         Spacer(Modifier.height(18.dp))
-        if (showAddFab) {
-            LiquidGradientButtonBox(
-                onClick = onAddVolume,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .size(52.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("library_add_book_fab")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.library_add_book_fab),
-                    tint = Color.White,
+        AnimatedVisibility(
+            visible = showAddFab,
+            enter = fadeIn(tween(200)) +
+                scaleIn(initialScale = 0.82f, animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                expandVertically(expandFrom = Alignment.Top, animationSpec = tween(220, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(140)) +
+                scaleOut(targetScale = 0.82f, animationSpec = tween(160, easing = FastOutSlowInEasing)) +
+                shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(200, easing = FastOutSlowInEasing))
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                LiquidGradientButtonBox(
+                    onClick = onAddVolume,
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(24.dp)
-                )
+                        .size(52.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("library_add_book_fab")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.library_add_book_fab),
+                        tint = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(24.dp)
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
             }
-            Spacer(Modifier.height(14.dp))
         }
         TopDestinations.forEach { dest ->
             val selected = currentRoute == dest.route
@@ -599,6 +751,25 @@ private fun FrostedHazeNavigationRail(
             )
         }
     }
+}
+
+@Composable
+private fun FrostedMiniPlayerHost(
+    playbackController: GlobalPlaybackController,
+    hazeState: HazeState,
+    onOpenReader: (Long) -> Unit
+) {
+    val globalPlayback by playbackController.state.collectAsStateWithLifecycle()
+    FrostedMiniPlayer(
+        playbackState = globalPlayback,
+        hazeState = hazeState,
+        onOpenReader = {
+            globalPlayback.activeBook?.let { book -> onOpenReader(book.id) }
+        },
+        onTogglePlayPause = playbackController::togglePlayPause,
+        onDismissSession = playbackController::stopAndClearSession,
+        modifier = Modifier.widthIn(max = 460.dp)
+    )
 }
 
 @Composable

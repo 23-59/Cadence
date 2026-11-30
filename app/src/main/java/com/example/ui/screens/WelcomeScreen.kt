@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,9 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -70,56 +67,19 @@ fun WelcomeScreen(
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = 12.dp,
+                top = 18.dp,
                 bottom = 112.dp
             ),
             verticalArrangement = Arrangement.spacedBy(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 0. Hero Welcome Stage + Top Action Strip
+            // 0. Hero Welcome Stage
             item(key = "welcome_hero") {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 680.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .widthIn(max = 680.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = themeSpec.primary.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, themeSpec.primary.copy(alpha = 0.42f))
-                        ) {
-                            Text(
-                                text = stringResource(R.string.welcome_badge_new),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = themeSpec.primary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-
-                        TextButton(
-                            onClick = {
-                                viewModel.completeOnboarding()
-                                onContinueToLibrary()
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("welcome_skip_button")
-                        ) {
-                            Text(
-                                text = stringResource(R.string.welcome_skip_cta),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = themeSpec.secondary
-                            )
-                        }
-                    }
 
                     FrostedGlassSurface(
                         shape = RoundedCornerShape(30.dp),

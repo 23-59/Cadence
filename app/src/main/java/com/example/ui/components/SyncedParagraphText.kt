@@ -1,7 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -18,14 +21,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -43,10 +56,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import com.example.data.local.SyncedWordEntity
 import com.example.data.preferences.ReaderHighlightStyle
+import com.example.data.preferences.UserPreferences
 import com.example.ui.theme.ReaderVisualColors
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 enum class SelectionDragHandle {
     START,
@@ -214,7 +236,19 @@ fun SyncedParagraphText(
         }
     }
 
-    val annotated = remember(spans, activeWordIndex, highlightActiveWord, selectedRange, colors) {
+    val activeWordScale = colors.activeWordScale.coerceIn(
+        UserPreferences.MIN_ACTIVE_WORD_SCALE,
+        UserPreferences.MAX_ACTIVE_WORD_SCALE
+    )
+    val annotated = remember(
+        spans,
+        activeWordIndex,
+        highlightActiveWord,
+        selectedRange,
+        colors,
+        textStyle.fontSize,
+        activeWordScale
+    ) {
         buildAnnotatedString {
             spans.forEachIndexed { idx, span ->
                 val wordIdx = span.word.wordIndex
@@ -227,8 +261,17 @@ fun SyncedParagraphText(
                         fontWeight = FontWeight.Medium
                     )
                     isActive -> SpanStyle(
-                        color = colors.activeWordColor,
-                        fontWeight = FontWeight.SemiBold
+                        color = if (colors.highlightStyle == ReaderHighlightStyle.SOLID_CAPSULE) {
+                            colors.proseColor
+                        } else {
+                            colors.activeWordColor
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (activeWordScale > 1.005f && textStyle.fontSize.isSpecified) {
+                            textStyle.fontSize * activeWordScale
+                        } else {
+                            TextUnit.Unspecified
+                        }
                     )
                     isSpoken -> SpanStyle(
                         color = colors.spokenProseColor
@@ -351,54 +394,89 @@ fun SyncedParagraphText(
         label = "end_handle_scale"
     )
 
-    val targetRect: Rect? = remember(layoutResult, activeSpan) {
+    val baseFontSizePx = with(density) {
+        if (textStyle.fontSize.isSpecified) textStyle.fontSize.toPx() else 18.sp.toPx()
+    }
+    val activeFontSizePx = baseFontSizePx * activeWordScale
+    val hasActiveWord = activeSpan != null && colors.highlightStyle != ReaderHighlightStyle.ACCENT_INK
+    val targetRect: Rect? = remember(layoutResult, annotated, activeSpan, activeFontSizePx) {
         val layout = layoutResult ?: return@remember null
         val span = activeSpan ?: return@remember null
-        if (span.startChar >= span.endChar || span.endChar > annotated.length) return@remember null
-        runCatching {
-            val firstBox = layout.getBoundingBox(span.startChar)
-            val lastBox = layout.getBoundingBox((span.endChar - 1).coerceAtLeast(span.startChar))
-            val sameLine = layout.getLineForOffset(span.startChar) ==
-                layout.getLineForOffset((span.endChar - 1).coerceAtLeast(span.startChar))
-            if (sameLine) {
-                Rect(
-                    left = minOf(firstBox.left, lastBox.left),
-                    top = minOf(firstBox.top, lastBox.top),
-                    right = maxOf(firstBox.right, lastBox.right),
-                    bottom = maxOf(firstBox.bottom, lastBox.bottom)
-                )
-            } else {
-                firstBox
-            }
-        }.getOrNull()
+        if (layout.layoutInput.text !== annotated) return@remember null
+        computeTightWordRect(
+            layout = layout,
+            startChar = span.startChar,
+            endChar = span.endChar,
+            fontSizePx = activeFontSizePx
+        )
     }
 
-    val pillVisible = targetRect != null && colors.highlightStyle != ReaderHighlightStyle.ACCENT_INK
-    val animLeft by animateFloatAsState(
-        targetValue = targetRect?.left ?: 0f,
-        animationSpec = tween(durationMillis = 36, easing = FastOutSlowInEasing),
-        label = "pill_left"
-    )
-    val animRight by animateFloatAsState(
-        targetValue = targetRect?.right ?: 0f,
-        animationSpec = tween(durationMillis = 36, easing = FastOutSlowInEasing),
-        label = "pill_right"
-    )
-    val animTop by animateFloatAsState(
-        targetValue = targetRect?.top ?: 0f,
-        animationSpec = tween(durationMillis = 36, easing = FastOutSlowInEasing),
-        label = "pill_top"
-    )
-    val animBottom by animateFloatAsState(
-        targetValue = targetRect?.bottom ?: 0f,
-        animationSpec = tween(durationMillis = 36, easing = FastOutSlowInEasing),
-        label = "pill_bottom"
-    )
-    val pillAlpha by animateFloatAsState(
-        targetValue = if (pillVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 50, easing = FastOutSlowInEasing),
-        label = "pill_alpha"
-    )
+    val rectAnim = remember(words) { Animatable(Rect.Zero, Rect.VectorConverter) }
+    val pillAlpha = remember(words) { Animatable(0f) }
+    var hasInitializedPill by remember(words) { mutableStateOf(false) }
+    var lastHighlightStyle by remember(words) { mutableStateOf(colors.highlightStyle) }
+
+    LaunchedEffect(hasActiveWord, targetRect, colors.highlightStyle) {
+        if (!hasActiveWord) {
+            if (pillAlpha.value > 0f) {
+                pillAlpha.animateTo(0f, tween(durationMillis = 70, easing = FastOutSlowInEasing))
+            }
+            hasInitializedPill = false
+            rectAnim.snapTo(Rect.Zero)
+            lastHighlightStyle = colors.highlightStyle
+            return@LaunchedEffect
+        }
+        val target = targetRect ?: return@LaunchedEffect
+        val styleChanged = lastHighlightStyle != colors.highlightStyle
+        lastHighlightStyle = colors.highlightStyle
+        val entryAlpha = activePillEntryAlpha(colors.highlightStyle)
+
+        when (
+            decidePillTransition(
+                hasPlacedPill = hasInitializedPill && !styleChanged,
+                currentAlpha = pillAlpha.value,
+                currentRect = rectAnim.value,
+                targetRect = target
+            )
+        ) {
+            PillTransitionKind.FIRST_PLACEMENT -> {
+                rectAnim.snapTo(target)
+                hasInitializedPill = true
+                pillAlpha.snapTo(entryAlpha)
+                pillAlpha.animateTo(1f, tween(durationMillis = 65, easing = FastOutSlowInEasing))
+            }
+            PillTransitionKind.LINE_WRAP -> {
+                rectAnim.snapTo(target)
+                hasInitializedPill = true
+                pillAlpha.snapTo(entryAlpha)
+                pillAlpha.animateTo(1f, tween(durationMillis = 65, easing = FastOutSlowInEasing))
+            }
+            PillTransitionKind.SAME_LINE_GLIDE -> {
+                val distancePx = abs(target.center.x - rectAnim.value.center.x)
+                val distanceDp = with(density) { distancePx.toDp().value }
+                val glideDurationMs = (68 + (distanceDp * 0.22f).toInt()).coerceIn(68, 105)
+                coroutineScope {
+                    if (pillAlpha.value < 0.99f) {
+                        launch {
+                            pillAlpha.animateTo(1f, tween(durationMillis = 60, easing = FastOutSlowInEasing))
+                        }
+                    }
+                    launch {
+                        rectAnim.animateTo(
+                            targetValue = target,
+                            animationSpec = tween(
+                                durationMillis = glideDurationMs,
+                                easing = ActiveWordGlideEasing
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+    val activeWavePath = remember { Path() }
+    val solidPillPath = remember { Path() }
+    val solidLayerPaint = remember { Paint() }
 
     Text(
         text = annotated,
@@ -427,7 +505,7 @@ fun SyncedParagraphText(
                     }
                 }
             }
-            .drawBehind {
+            .drawWithContent {
                 // 1. Saved Highlights (Vault passages)
                 if (savedRects.isNotEmpty()) {
                     val padH = 3.dp.toPx()
@@ -572,66 +650,118 @@ fun SyncedParagraphText(
                 }
 
                 // 3. Active Audio / Playback Word Highlight (customizable style)
-                if (pillAlpha > 0.01f && animRight > animLeft) {
-                    val padH = 6.dp.toPx()
-                    val padV = when (colors.highlightStyle) {
-                        ReaderHighlightStyle.SOFT_MARKER -> 3.dp.toPx()
-                        else -> 2.dp.toPx()
+                val currentLayout = layoutResult
+                val liveTarget = if (
+                    hasActiveWord &&
+                    currentLayout != null &&
+                    currentLayout.layoutInput.text === annotated &&
+                    activeSpan != null
+                ) {
+                    computeTightWordRect(
+                        layout = currentLayout,
+                        startChar = activeSpan.startChar,
+                        endChar = activeSpan.endChar,
+                        fontSizePx = activeFontSizePx
+                    )
+                } else {
+                    null
+                }
+                val transitionAtDraw = if (hasActiveWord && liveTarget != null) {
+                    decidePillTransition(
+                        hasPlacedPill = hasInitializedPill && lastHighlightStyle == colors.highlightStyle,
+                        currentAlpha = pillAlpha.value,
+                        currentRect = rectAnim.value,
+                        targetRect = liveTarget
+                    )
+                } else {
+                    null
+                }
+                val entryAlpha = activePillEntryAlpha(colors.highlightStyle)
+                val drawRect: Rect?
+                val drawAlpha: Float
+                when {
+                    !hasActiveWord -> {
+                        drawRect = if (hasInitializedPill && pillAlpha.value > 0.01f) rectAnim.value else null
+                        drawAlpha = pillAlpha.value
                     }
-                    val corner = when (colors.highlightStyle) {
-                        ReaderHighlightStyle.SOFT_MARKER -> 7.dp.toPx()
-                        else -> 10.dp.toPx()
+                    transitionAtDraw == PillTransitionKind.FIRST_PLACEMENT ||
+                        transitionAtDraw == PillTransitionKind.LINE_WRAP -> {
+                        drawRect = liveTarget
+                        drawAlpha = entryAlpha
                     }
-                    val left = (animLeft - padH).coerceAtLeast(-padH)
-                    val top = animTop - padV
-                    val width = (animRight - animLeft) + padH * 2f
-                    val height = (animBottom - animTop) + padV * 2f
-
-                    when (colors.highlightStyle) {
-                        ReaderHighlightStyle.GLASS_PILL -> {
-                            drawRoundRect(
-                                color = colors.activePillColor.copy(alpha = colors.activePillColor.alpha * pillAlpha),
-                                topLeft = Offset(left, top),
-                                size = Size(width, height),
-                                cornerRadius = CornerRadius(corner, corner)
-                            )
-                            drawRoundRect(
-                                color = colors.activePillAccent.copy(alpha = 0.48f * pillAlpha),
-                                topLeft = Offset(left, top),
-                                size = Size(width, height),
-                                cornerRadius = CornerRadius(corner, corner),
-                                style = Stroke(width = 1.dp.toPx())
-                            )
-                        }
-
-                        ReaderHighlightStyle.SOFT_MARKER -> {
-                            drawRoundRect(
-                                color = colors.activePillColor.copy(alpha = colors.activePillColor.alpha * pillAlpha),
-                                topLeft = Offset(left, top),
-                                size = Size(width, height),
-                                cornerRadius = CornerRadius(corner, corner)
-                            )
-                        }
-
-                        ReaderHighlightStyle.GLOW_UNDERLINE -> {
-                            val lineHeight = 2.8.dp.toPx()
-                            val lineTop = animBottom - 1.dp.toPx()
-                            drawRoundRect(
-                                color = colors.activePillAccent.copy(alpha = 0.22f * pillAlpha),
-                                topLeft = Offset(left, lineTop - 2.dp.toPx()),
-                                size = Size(width, lineHeight + 4.dp.toPx()),
-                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                            )
-                            drawRoundRect(
-                                color = colors.activePillAccent.copy(alpha = 0.95f * pillAlpha),
-                                topLeft = Offset(left + 2.dp.toPx(), lineTop),
-                                size = Size((width - 4.dp.toPx()).coerceAtLeast(4f), lineHeight),
-                                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                            )
-                        }
-
-                        ReaderHighlightStyle.ACCENT_INK -> Unit
+                    else -> {
+                        drawRect = if (hasInitializedPill) rectAnim.value else liveTarget
+                        drawAlpha = pillAlpha.value
                     }
+                }
+                val validDrawRect = drawRect != null &&
+                    drawAlpha > 0.01f &&
+                    drawRect.right > drawRect.left &&
+                    drawRect.bottom > drawRect.top
+
+                if (colors.highlightStyle == ReaderHighlightStyle.SOLID_CAPSULE && validDrawRect) {
+                    val box = computeHighlightBox(
+                        rect = drawRect!!,
+                        style = ReaderHighlightStyle.SOLID_CAPSULE,
+                        cornerRadiusDp = colors.highlightCornerRadiusDp
+                    )
+                    solidPillPath.reset()
+                    solidPillPath.addRoundRect(
+                        RoundRect(
+                            left = box.left,
+                            top = box.top,
+                            right = box.left + box.width,
+                            bottom = box.top + box.height,
+                            radiusX = box.corner,
+                            radiusY = box.corner
+                        )
+                    )
+                    clipPath(solidPillPath, clipOp = ClipOp.Difference) {
+                        this@drawWithContent.drawContent()
+                    }
+                    drawActiveWordHighlight(
+                        rect = drawRect,
+                        style = ReaderHighlightStyle.SOLID_CAPSULE,
+                        cornerRadiusDp = colors.highlightCornerRadiusDp,
+                        activePillColor = colors.activePillColor,
+                        activePillAccent = colors.activePillAccent,
+                        isDark = colors.isDark,
+                        alpha = drawAlpha,
+                        wavePath = activeWavePath
+                    )
+                    clipPath(solidPillPath, clipOp = ClipOp.Intersect) {
+                        val layerBounds = Rect(
+                            left = box.left - 2f,
+                            top = box.top - 2f,
+                            right = box.left + box.width + 2f,
+                            bottom = box.top + box.height + 2f
+                        )
+                        drawIntoCanvas { canvas ->
+                            canvas.saveLayer(layerBounds, solidLayerPaint)
+                            this@drawWithContent.drawContent()
+                            drawRect(
+                                color = lerp(colors.proseColor, colors.activeWordColor, drawAlpha),
+                                topLeft = Offset(layerBounds.left, layerBounds.top),
+                                size = Size(layerBounds.width, layerBounds.height),
+                                blendMode = BlendMode.SrcIn
+                            )
+                            canvas.restore()
+                        }
+                    }
+                } else {
+                    if (validDrawRect) {
+                        drawActiveWordHighlight(
+                            rect = drawRect!!,
+                            style = colors.highlightStyle,
+                            cornerRadiusDp = colors.highlightCornerRadiusDp,
+                            activePillColor = colors.activePillColor,
+                            activePillAccent = colors.activePillAccent,
+                            isDark = colors.isDark,
+                            alpha = drawAlpha,
+                            wavePath = activeWavePath
+                        )
+                    }
+                    this@drawWithContent.drawContent()
                 }
             }
             .pointerInput(spans, selectionRegistry) {
@@ -772,6 +902,311 @@ private fun computeLineSegmentedRects(
         }
         rects
     }.getOrDefault(emptyList())
+}
+
+internal fun isSameLineRect(
+    prevTop: Float,
+    prevBottom: Float,
+    nextTop: Float,
+    nextBottom: Float
+): Boolean {
+    val prevCenterY = (prevTop + prevBottom) * 0.5f
+    val nextCenterY = (nextTop + nextBottom) * 0.5f
+    val lineHeightRef = maxOf(prevBottom - prevTop, nextBottom - nextTop).coerceAtLeast(12f)
+    return abs(nextCenterY - prevCenterY) <= lineHeightRef * 0.65f
+}
+
+internal fun computeTightVerticalBounds(
+    lineTop: Float,
+    lineBottom: Float,
+    baseline: Float,
+    fontSizePx: Float
+): Pair<Float, Float> {
+    if (lineBottom <= lineTop) return lineTop to lineBottom
+    val effectiveFontSize = if (fontSizePx > 0f) fontSizePx else (lineBottom - lineTop) * 0.72f
+    val clampedBaseline = baseline.coerceIn(lineTop, lineBottom)
+    val tightTop = (clampedBaseline - effectiveFontSize * 0.86f).coerceIn(lineTop, clampedBaseline)
+    val tightBottom = (clampedBaseline + effectiveFontSize * 0.28f).coerceIn(clampedBaseline, lineBottom)
+    return if (tightBottom > tightTop) tightTop to tightBottom else lineTop to lineBottom
+}
+
+internal fun computeTightWordRect(
+    layout: TextLayoutResult,
+    startChar: Int,
+    endChar: Int,
+    fontSizePx: Float
+): Rect? {
+    val textLength = layout.layoutInput.text.length
+    if (textLength <= 0 || startChar < 0 || startChar >= endChar || endChar > textLength) return null
+    return runCatching {
+        val line = layout.getLineForOffset(startChar)
+        val lineEndExclusive = layout.getLineEnd(line, visibleEnd = true)
+        val clampedEndExclusive = minOf(endChar, lineEndExclusive).coerceAtLeast(startChar + 1)
+
+        var minLeft = Float.POSITIVE_INFINITY
+        var maxRight = Float.NEGATIVE_INFINITY
+        for (c in startChar until clampedEndExclusive) {
+            val box = layout.getBoundingBox(c)
+            if (box.right > box.left) {
+                if (box.left < minLeft) minLeft = box.left
+                if (box.right > maxRight) maxRight = box.right
+            }
+        }
+        if (!minLeft.isFinite() || !maxRight.isFinite() || maxRight <= minLeft) {
+            val fallback = layout.getBoundingBox(startChar)
+            if (fallback.right <= fallback.left) return@runCatching null
+            minLeft = fallback.left
+            maxRight = fallback.right
+        }
+
+        val (tightTop, tightBottom) = computeTightVerticalBounds(
+            lineTop = layout.getLineTop(line),
+            lineBottom = layout.getLineBottom(line),
+            baseline = layout.getLineBaseline(line),
+            fontSizePx = fontSizePx
+        )
+        Rect(
+            left = minLeft,
+            top = tightTop,
+            right = maxRight,
+            bottom = tightBottom
+        )
+    }.getOrNull()
+}
+
+private data class HighlightBoxMetrics(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float,
+    val corner: Float
+)
+
+private fun DrawScope.computeHighlightBox(
+    rect: Rect,
+    style: ReaderHighlightStyle,
+    cornerRadiusDp: Float
+): HighlightBoxMetrics {
+    val padH = when (style) {
+        ReaderHighlightStyle.HALO_GLOW -> 4.5.dp.toPx()
+        ReaderHighlightStyle.GLOW_UNDERLINE,
+        ReaderHighlightStyle.WAVE_UNDERLINE -> 0.5.dp.toPx()
+        ReaderHighlightStyle.SOLID_CAPSULE -> 2.5.dp.toPx()
+        else -> 2.dp.toPx()
+    }
+    val padV = when (style) {
+        ReaderHighlightStyle.HALO_GLOW -> 2.dp.toPx()
+        ReaderHighlightStyle.OUTLINE_FRAME -> 1.5.dp.toPx()
+        ReaderHighlightStyle.GLASS_PILL -> 1.dp.toPx()
+        ReaderHighlightStyle.SOLID_CAPSULE,
+        ReaderHighlightStyle.SOFT_MARKER -> 1.dp.toPx()
+        ReaderHighlightStyle.GLOW_UNDERLINE,
+        ReaderHighlightStyle.WAVE_UNDERLINE,
+        ReaderHighlightStyle.ACCENT_INK -> 0f
+    }
+    val left = rect.left - padH
+    val top = rect.top - padV
+    val width = (rect.right - rect.left) + padH * 2f
+    val height = (rect.bottom - rect.top) + padV * 2f
+    val maxCorner = (minOf(width, height) / 2f).coerceAtLeast(0f)
+    val corner = cornerRadiusDp.coerceIn(0f, 16f).dp.toPx().coerceAtMost(maxCorner)
+    return HighlightBoxMetrics(
+        left = left,
+        top = top,
+        width = width,
+        height = height,
+        corner = corner
+    )
+}
+
+internal fun DrawScope.drawActiveWordHighlight(
+    rect: Rect,
+    style: ReaderHighlightStyle,
+    cornerRadiusDp: Float = 6f,
+    activePillColor: Color,
+    activePillAccent: Color,
+    isDark: Boolean,
+    alpha: Float,
+    wavePath: Path
+) {
+    if (alpha <= 0.01f || rect.right <= rect.left || rect.bottom <= rect.top) return
+    val box = computeHighlightBox(rect, style, cornerRadiusDp)
+    val left = box.left
+    val top = box.top
+    val width = box.width
+    val height = box.height
+    val corner = box.corner
+
+    when (style) {
+        ReaderHighlightStyle.GLASS_PILL -> {
+            drawRoundRect(
+                color = activePillColor.copy(alpha = activePillColor.alpha * alpha),
+                topLeft = Offset(left, top),
+                size = Size(width, height),
+                cornerRadius = CornerRadius(corner, corner)
+            )
+            val strokeWidth = 1.dp.toPx()
+            val halfStroke = strokeWidth / 2f
+            val insetCorner = (corner - halfStroke).coerceAtLeast(0f)
+            drawRoundRect(
+                color = activePillAccent.copy(alpha = 0.52f * alpha),
+                topLeft = Offset(left + halfStroke, top + halfStroke),
+                size = Size(
+                    (width - strokeWidth).coerceAtLeast(1f),
+                    (height - strokeWidth).coerceAtLeast(1f)
+                ),
+                cornerRadius = CornerRadius(insetCorner, insetCorner),
+                style = Stroke(width = strokeWidth)
+            )
+        }
+
+        ReaderHighlightStyle.SOFT_MARKER -> {
+            drawRoundRect(
+                color = activePillColor.copy(alpha = activePillColor.alpha * alpha),
+                topLeft = Offset(left, top),
+                size = Size(width, height),
+                cornerRadius = CornerRadius(corner, corner)
+            )
+        }
+
+        ReaderHighlightStyle.SOLID_CAPSULE -> {
+            drawRoundRect(
+                color = activePillColor.copy(alpha = activePillColor.alpha * alpha),
+                topLeft = Offset(left, top),
+                size = Size(width, height),
+                cornerRadius = CornerRadius(corner, corner)
+            )
+            val strokeWidth = 0.9.dp.toPx()
+            val halfStroke = strokeWidth / 2f
+            val insetCorner = (corner - halfStroke).coerceAtLeast(0f)
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.25f * alpha),
+                topLeft = Offset(left + halfStroke, top + halfStroke),
+                size = Size(
+                    (width - strokeWidth).coerceAtLeast(1f),
+                    (height - strokeWidth).coerceAtLeast(1f)
+                ),
+                cornerRadius = CornerRadius(insetCorner, insetCorner),
+                style = Stroke(width = strokeWidth)
+            )
+        }
+
+        ReaderHighlightStyle.OUTLINE_FRAME -> {
+            val strokeWidth = 1.35.dp.toPx()
+            val halfStroke = strokeWidth / 2f
+            val insetCorner = (corner - halfStroke).coerceAtLeast(0f)
+            drawRoundRect(
+                color = activePillAccent.copy(alpha = 0.92f * alpha),
+                topLeft = Offset(left + halfStroke, top + halfStroke),
+                size = Size(
+                    (width - strokeWidth).coerceAtLeast(1f),
+                    (height - strokeWidth).coerceAtLeast(1f)
+                ),
+                cornerRadius = CornerRadius(insetCorner, insetCorner),
+                style = Stroke(width = strokeWidth)
+            )
+        }
+
+        ReaderHighlightStyle.GLOW_UNDERLINE -> {
+            val lineHeight = 2.4.dp.toPx()
+            val lineTop = rect.bottom + 0.5.dp.toPx()
+            drawRoundRect(
+                color = activePillAccent.copy(alpha = 0.22f * alpha),
+                topLeft = Offset(left, lineTop - 1.5.dp.toPx()),
+                size = Size(width, lineHeight + 3.dp.toPx()),
+                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+            )
+            drawRoundRect(
+                color = activePillAccent.copy(alpha = 0.95f * alpha),
+                topLeft = Offset(left + 0.5.dp.toPx(), lineTop),
+                size = Size((width - 1.dp.toPx()).coerceAtLeast(4f), lineHeight),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+            )
+        }
+
+        ReaderHighlightStyle.WAVE_UNDERLINE -> {
+            val startX = left + 0.5.dp.toPx()
+            val endX = (left + width - 0.5.dp.toPx()).coerceAtLeast(startX + 4f)
+            val waveCenterY = rect.bottom + 1.5.dp.toPx()
+            val amplitude = 1.6.dp.toPx()
+            val periodPx = 7.5.dp.toPx()
+            val steps = ((endX - startX) / 2.dp.toPx()).toInt().coerceIn(8, 64)
+            wavePath.reset()
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps.toFloat()
+                val x = startX + (endX - startX) * t
+                val y = waveCenterY + sin(((x - startX) / periodPx) * (2f * PI.toFloat())) * amplitude
+                if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+            }
+            drawPath(
+                path = wavePath,
+                color = activePillAccent.copy(alpha = 0.24f * alpha),
+                style = Stroke(width = 4.2.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawPath(
+                path = wavePath,
+                color = activePillAccent.copy(alpha = 0.96f * alpha),
+                style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        ReaderHighlightStyle.HALO_GLOW -> {
+            val center = Offset(left + width / 2f, top + height / 2f)
+            val radius = (maxOf(width, height) * 0.78f).coerceAtLeast(1f)
+            drawRoundRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        activePillAccent.copy(alpha = (if (isDark) 0.44f else 0.34f) * alpha),
+                        activePillColor.copy(alpha = 0.18f * alpha),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = radius
+                ),
+                topLeft = Offset(left, top),
+                size = Size(width, height),
+                cornerRadius = CornerRadius(corner, corner)
+            )
+        }
+
+        ReaderHighlightStyle.ACCENT_INK -> Unit
+    }
+}
+
+private val ActiveWordGlideEasing = CubicBezierEasing(0.18f, 0.92f, 0.28f, 1.0f)
+
+internal fun activePillEntryAlpha(style: ReaderHighlightStyle): Float = when (style) {
+    ReaderHighlightStyle.SOLID_CAPSULE -> 0.82f
+    else -> 0.36f
+}
+
+internal enum class PillTransitionKind {
+    FIRST_PLACEMENT,
+    LINE_WRAP,
+    SAME_LINE_GLIDE
+}
+
+internal fun decidePillTransition(
+    hasPlacedPill: Boolean,
+    currentAlpha: Float,
+    currentRect: Rect,
+    targetRect: Rect
+): PillTransitionKind {
+    if (!hasPlacedPill || currentAlpha <= 0.02f || currentRect == Rect.Zero) {
+        return PillTransitionKind.FIRST_PLACEMENT
+    }
+    return if (
+        !isSameLineRect(
+            prevTop = currentRect.top,
+            prevBottom = currentRect.bottom,
+            nextTop = targetRect.top,
+            nextBottom = targetRect.bottom
+        )
+    ) {
+        PillTransitionKind.LINE_WRAP
+    } else {
+        PillTransitionKind.SAME_LINE_GLIDE
+    }
 }
 
 private fun findSpanForOffset(spans: List<WordCharSpan>, charOffset: Int): WordCharSpan? {

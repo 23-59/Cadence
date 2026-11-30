@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.preferences.AppLanguage
+import com.example.data.preferences.ReaderHighlightStyle
 import com.example.ui.components.formatDurationMs
 import com.example.ui.components.formatFileSize
 import com.example.ui.components.formatInsightDuration
@@ -139,6 +140,200 @@ class LocalizationAndFormatTest {
                 )
             }
         }
+        val highlightStyleKeys = listOf(
+            "highlight_style_pill",
+            "highlight_style_marker",
+            "highlight_style_solid",
+            "highlight_style_outline",
+            "highlight_style_underline",
+            "highlight_style_wave",
+            "highlight_style_halo",
+            "highlight_style_ink",
+            "highlight_corner_radius_title",
+            "highlight_corner_radius_dp",
+            "highlight_active_word_size_title"
+        )
+        highlightStyleKeys.forEach { key ->
+            val value = faEntries[key].orEmpty()
+            assertTrue("Expected Persian characters in '$key': $value", persianRegex.containsMatchIn(value))
+        }
+
+        val audioSyncKeys = listOf(
+            "audio_sync_button_label",
+            "audio_sync_button_cd",
+            "audio_sync_sheet_title",
+            "audio_sync_sheet_subtitle",
+            "audio_sync_current_source_title",
+            "audio_sync_current_source_meta",
+            "audio_sync_new_file_selected",
+            "audio_sync_pick_new_file",
+            "audio_sync_use_current",
+            "audio_sync_resync_title",
+            "audio_sync_resync_new_title",
+            "audio_sync_resync_desc",
+            "audio_sync_retranscribe_title",
+            "audio_sync_retranscribe_new_title",
+            "audio_sync_retranscribe_desc",
+            "audio_sync_retranscribe_confirm_prompt",
+            "audio_sync_retranscribe_confirm_cta",
+            "reader_audio_sync_missing_file",
+            "reader_snackbar_audio_retranscribed"
+        )
+        audioSyncKeys.forEach { key ->
+            val value = faEntries[key].orEmpty()
+            assertTrue("Expected Persian characters in '$key': $value", persianRegex.containsMatchIn(value))
+        }
+    }
+
+    @Test
+    fun highlightStyle_fromKey_roundTripsAllEightStyles() {
+        assertEquals(8, ReaderHighlightStyle.entries.size)
+        ReaderHighlightStyle.entries.forEach { style ->
+            assertEquals(style, ReaderHighlightStyle.fromKey(style.storageKey))
+        }
+        assertEquals(ReaderHighlightStyle.GLASS_PILL, ReaderHighlightStyle.fromKey("unknown_style"))
+    }
+
+    @Test
+    fun bookEntity_isTtsDisabled_onlyWhenAlignedOrTranscribed() {
+        val base = com.example.data.local.BookEntity(title = "Test", author = "Author")
+        assertTrue(base.copy(sourceType = com.example.data.local.BookSourceType.AI_TRANSCRIBED).isTtsDisabled)
+        assertTrue(base.copy(sourceType = com.example.data.local.BookSourceType.TEXT_AUDIO_SYNC).isTtsDisabled)
+        assertFalse(base.copy(sourceType = com.example.data.local.BookSourceType.TEXT_ONLY).isTtsDisabled)
+        assertFalse(base.copy(sourceType = com.example.data.local.BookSourceType.STARTER).isTtsDisabled)
+        assertFalse(base.copy(sourceType = com.example.data.local.BookSourceType.DEMO_GUIDE).isTtsDisabled)
+    }
+
+    @Test
+    fun snapToNarrationTempoPreset_snapsToNearestTemplate() {
+        assertEquals(0.5f, com.example.data.preferences.snapToNarrationTempoPreset(0.4f), 0.001f)
+        assertEquals(1.0f, com.example.data.preferences.snapToNarrationTempoPreset(1.1f), 0.001f)
+        assertEquals(1.25f, com.example.data.preferences.snapToNarrationTempoPreset(1.2f), 0.001f)
+        assertEquals(1.5f, com.example.data.preferences.snapToNarrationTempoPreset(1.5f), 0.001f)
+        assertEquals(2.0f, com.example.data.preferences.snapToNarrationTempoPreset(2.4f), 0.001f)
+    }
+
+    @Test
+    fun computeTightVerticalBounds_wrapsTextTightlyAcrossLineHeights() {
+        val fontSizePx = 20f
+
+        // Large lineHeight (2.0x = 40px): highlight height should stay tight around ~1.14 * fontSize (22.8px)
+        val (topTall, bottomTall) = com.example.ui.components.computeTightVerticalBounds(
+            lineTop = 0f,
+            lineBottom = 40f,
+            baseline = 26f,
+            fontSizePx = fontSizePx
+        )
+        assertEquals(26f - 20f * 0.86f, topTall, 0.01f)
+        assertEquals(26f + 20f * 0.28f, bottomTall, 0.01f)
+        assertTrue((bottomTall - topTall) < 24f)
+
+        // Compact lineHeight (1.3x = 26px): bounds stay clamped within [lineTop, lineBottom]
+        val (topCompact, bottomCompact) = com.example.ui.components.computeTightVerticalBounds(
+            lineTop = 10f,
+            lineBottom = 36f,
+            baseline = 31f,
+            fontSizePx = fontSizePx
+        )
+        assertTrue(topCompact >= 10f)
+        assertTrue(bottomCompact <= 36f)
+        assertTrue(bottomCompact > topCompact)
+    }
+
+    @Test
+    fun clampHighlightCornerRadiusDp_clampsToSupportedRange() {
+        assertEquals(0f, com.example.data.preferences.clampHighlightCornerRadiusDp(-4f), 0.001f)
+        assertEquals(6f, com.example.data.preferences.clampHighlightCornerRadiusDp(6f), 0.001f)
+        assertEquals(16f, com.example.data.preferences.clampHighlightCornerRadiusDp(28f), 0.001f)
+    }
+
+    @Test
+    fun clampActiveWordScale_snapsAndClampsToSupportedRange() {
+        assertEquals(1.0f, com.example.data.preferences.clampActiveWordScale(0.8f), 0.001f)
+        assertEquals(1.15f, com.example.data.preferences.clampActiveWordScale(1.16f), 0.001f)
+        assertEquals(1.25f, com.example.data.preferences.clampActiveWordScale(1.24f), 0.001f)
+        assertEquals(1.4f, com.example.data.preferences.clampActiveWordScale(1.8f), 0.001f)
+    }
+
+    @Test
+    fun isSameLineRect_distinguishesSameLineFromLineWrap() {
+        assertTrue(
+            com.example.ui.components.isSameLineRect(
+                prevTop = 10f,
+                prevBottom = 34f,
+                nextTop = 12f,
+                nextBottom = 36f
+            )
+        )
+        assertFalse(
+            com.example.ui.components.isSameLineRect(
+                prevTop = 10f,
+                prevBottom = 34f,
+                nextTop = 44f,
+                nextBottom = 68f
+            )
+        )
+    }
+
+    @Test
+    fun decidePillTransition_selectsExpectedTransitionKind() {
+        val lineOneFirst = androidx.compose.ui.geometry.Rect(10f, 10f, 70f, 34f)
+        val lineOneSecond = androidx.compose.ui.geometry.Rect(78f, 10f, 140f, 34f)
+        val lineTwoFirst = androidx.compose.ui.geometry.Rect(10f, 44f, 65f, 68f)
+
+        assertEquals(
+            com.example.ui.components.PillTransitionKind.FIRST_PLACEMENT,
+            com.example.ui.components.decidePillTransition(
+                hasPlacedPill = false,
+                currentAlpha = 1f,
+                currentRect = lineOneFirst,
+                targetRect = lineOneSecond
+            )
+        )
+        assertEquals(
+            com.example.ui.components.PillTransitionKind.FIRST_PLACEMENT,
+            com.example.ui.components.decidePillTransition(
+                hasPlacedPill = true,
+                currentAlpha = 0f,
+                currentRect = lineOneFirst,
+                targetRect = lineOneSecond
+            )
+        )
+        assertEquals(
+            com.example.ui.components.PillTransitionKind.SAME_LINE_GLIDE,
+            com.example.ui.components.decidePillTransition(
+                hasPlacedPill = true,
+                currentAlpha = 1f,
+                currentRect = lineOneFirst,
+                targetRect = lineOneSecond
+            )
+        )
+        assertEquals(
+            com.example.ui.components.PillTransitionKind.LINE_WRAP,
+            com.example.ui.components.decidePillTransition(
+                hasPlacedPill = true,
+                currentAlpha = 1f,
+                currentRect = lineOneSecond,
+                targetRect = lineTwoFirst
+            )
+        )
+        assertEquals(
+            com.example.ui.components.PillTransitionKind.FIRST_PLACEMENT,
+            com.example.ui.components.decidePillTransition(
+                hasPlacedPill = true,
+                currentAlpha = 1f,
+                currentRect = androidx.compose.ui.geometry.Rect.Zero,
+                targetRect = lineOneFirst
+            )
+        )
+    }
+
+    @Test
+    fun activePillEntryAlpha_keepsSolidCapsuleHighContrast() {
+        val solidEntry = com.example.ui.components.activePillEntryAlpha(ReaderHighlightStyle.SOLID_CAPSULE)
+        val glassEntry = com.example.ui.components.activePillEntryAlpha(ReaderHighlightStyle.GLASS_PILL)
+        assertTrue(solidEntry >= 0.75f && solidEntry <= 1f)
+        assertTrue(glassEntry > 0f && glassEntry < solidEntry)
     }
 
     private fun resolveResourceFile(relativePath: String): File {

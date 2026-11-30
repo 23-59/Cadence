@@ -137,16 +137,21 @@ class CadenceRepository(
         audioFilePath: String,
         durationMs: Long,
         words: List<SyncedWordEntity>,
-        language: AppLanguage = AppLanguage.SYSTEM
+        language: AppLanguage = AppLanguage.SYSTEM,
+        sourceType: String = BookSourceType.TEXT_AUDIO_SYNC
     ) = withContext(Dispatchers.IO) {
         val localizedContext = context.withAppLocale(language)
         val locale = language.resolveLocale(context.resources.configuration)
         val formattedCount = NumberFormat.getIntegerInstance(locale).format(words.size)
-        val localizedSubtitle = localizedContext.getString(R.string.repo_subtitle_attached_audio, formattedCount)
+        val localizedSubtitle = if (sourceType == BookSourceType.AI_TRANSCRIBED) {
+            localizedContext.getString(R.string.import_subtitle_gemini_transcribed, formattedCount)
+        } else {
+            localizedContext.getString(R.string.repo_subtitle_attached_audio, formattedCount)
+        }
         dao.attachAudioAndReplaceWords(
             bookId = bookId,
             audioFilePath = audioFilePath,
-            sourceType = BookSourceType.TEXT_AUDIO_SYNC,
+            sourceType = sourceType,
             subtitle = localizedSubtitle,
             durationMs = durationMs,
             words = words
@@ -251,6 +256,21 @@ class CadenceRepository(
             displayName = displayName,
             mimeType = normalizedMime,
             sizeBytes = targetFile.length(),
+            durationMs = durationMs
+        )
+    }
+
+    suspend fun probeLocalAudioFile(filePath: String): PickedAudioMeta? = withContext(Dispatchers.IO) {
+        val file = File(filePath)
+        if (!file.exists() || !file.isFile || file.length() <= 0L) return@withContext null
+        val ext = guessAudioExtension(file.name, "")
+        val durationMs = extractDurationMs(file)
+        val mimeType = normalizeAudioMime("", ext)
+        PickedAudioMeta(
+            localFile = file,
+            displayName = file.name,
+            mimeType = mimeType,
+            sizeBytes = file.length(),
             durationMs = durationMs
         )
     }

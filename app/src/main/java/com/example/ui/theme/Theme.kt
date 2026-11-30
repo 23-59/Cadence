@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.AppThemePalette
@@ -171,11 +172,13 @@ fun resolveHighlightPaletteTokens(
         }
     }
 
-    val fillAlpha = when {
-        highlightStyle == ReaderHighlightStyle.SOFT_MARKER && isDarkReader -> 0.34f
-        highlightStyle == ReaderHighlightStyle.SOFT_MARKER -> 0.24f
-        isDarkReader -> 0.26f
-        else -> 0.17f
+    val fillAlpha = when (highlightStyle) {
+        ReaderHighlightStyle.SOLID_CAPSULE -> 0.92f
+        ReaderHighlightStyle.SOFT_MARKER -> if (isDarkReader) 0.34f else 0.24f
+        ReaderHighlightStyle.HALO_GLOW -> if (isDarkReader) 0.42f else 0.30f
+        ReaderHighlightStyle.OUTLINE_FRAME,
+        ReaderHighlightStyle.ACCENT_INK -> 0f
+        else -> if (isDarkReader) 0.26f else 0.17f
     }
 
     val baseFillColor = if (highlightTheme == ReaderHighlightTheme.THEME_SYNCED && isDarkReader) {
@@ -186,8 +189,13 @@ fun resolveHighlightPaletteTokens(
 
     val activeInk = when {
         hasExplicitCustomText -> activeText
+        highlightStyle == ReaderHighlightStyle.SOLID_CAPSULE -> {
+            if (baseFillColor.luminance() > 0.50f) Color(0xFF141018) else Color(0xFFFCFBFF)
+        }
         highlightStyle == ReaderHighlightStyle.ACCENT_INK ||
-            highlightStyle == ReaderHighlightStyle.GLOW_UNDERLINE -> accent
+            highlightStyle == ReaderHighlightStyle.GLOW_UNDERLINE ||
+            highlightStyle == ReaderHighlightStyle.WAVE_UNDERLINE ||
+            highlightStyle == ReaderHighlightStyle.OUTLINE_FRAME -> accent
         else -> activeText
     }
 
@@ -232,6 +240,8 @@ data class ReaderVisualColors(
     val savedHighlightFillColor: Color,
     val highlightTheme: ReaderHighlightTheme,
     val highlightStyle: ReaderHighlightStyle,
+    val highlightCornerRadiusDp: Float,
+    val activeWordScale: Float,
     val deckBackground: Color,
     val deckBorder: Color,
     val primaryAccent: Color,
@@ -246,6 +256,8 @@ fun readerVisualColorsFor(
     themeSpec: AppThemeSpec = appThemeSpecFor(AppThemePalette.LIQUID_SUNSET, isDark = true),
     highlightTheme: ReaderHighlightTheme = ReaderHighlightTheme.THEME_SYNCED,
     highlightStyle: ReaderHighlightStyle = ReaderHighlightStyle.GLASS_PILL,
+    highlightCornerRadiusDp: Float = UserPreferences.DEFAULT_HIGHLIGHT_CORNER_RADIUS_DP,
+    activeWordScale: Float = UserPreferences.DEFAULT_ACTIVE_WORD_SCALE,
     customHighlightColorHex: String = UserPreferences.DEFAULT_CUSTOM_HIGHLIGHT_HEX,
     customHighlightTextColorHex: String? = null
 ): ReaderVisualColors {
@@ -275,6 +287,8 @@ fun readerVisualColorsFor(
             savedHighlightFillColor = highlightTokens.savedFill,
             highlightTheme = highlightTheme,
             highlightStyle = highlightStyle,
+            highlightCornerRadiusDp = highlightCornerRadiusDp,
+            activeWordScale = activeWordScale,
             deckBackground = darkSpec.glassChromeTint.copy(alpha = 0.85f),
             deckBorder = GlassBorderTop,
             primaryAccent = darkSpec.primary,
@@ -296,6 +310,8 @@ fun readerVisualColorsFor(
             savedHighlightFillColor = highlightTokens.savedFill,
             highlightTheme = highlightTheme,
             highlightStyle = highlightStyle,
+            highlightCornerRadiusDp = highlightCornerRadiusDp,
+            activeWordScale = activeWordScale,
             deckBackground = PearlReaderDeck,
             deckBorder = Color(0x38F43F8E),
             primaryAccent = lightSpec.primary,
@@ -317,6 +333,8 @@ fun readerVisualColorsFor(
             savedHighlightFillColor = highlightTokens.savedFill,
             highlightTheme = highlightTheme,
             highlightStyle = highlightStyle,
+            highlightCornerRadiusDp = highlightCornerRadiusDp,
+            activeWordScale = activeWordScale,
             deckBackground = ParchmentReaderDeck,
             deckBorder = Color(0x38EA580C),
             primaryAccent = Color(0xFFEA580C),

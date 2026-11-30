@@ -35,6 +35,10 @@ data class BookEntity(
     val hasAudio: Boolean
         get() = !audioFilePath.isNullOrBlank()
 
+    val isTtsDisabled: Boolean
+        get() = sourceType == BookSourceType.AI_TRANSCRIBED ||
+            sourceType == BookSourceType.TEXT_AUDIO_SYNC
+
     val progressFraction: Float
         get() = when {
             wordCount > 1 -> (lastWordIndex.toFloat() / (wordCount - 1).toFloat()).coerceIn(0f, 1f)

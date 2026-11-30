@@ -10,20 +10,22 @@ import com.example.audio.GlobalPlaybackController
 import com.example.audio.PlaybackSnapshot
 import com.example.audio.TtsCatalogState
 import com.example.data.local.BookEntity
+import com.example.data.local.BookSourceType
 import com.example.data.local.ReadingSessionEntity
 import com.example.data.local.SavedPassageEntity
 import com.example.data.local.SyncedWordEntity
+import java.io.File
 import com.example.data.preferences.AppAppearanceMode
 import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.AppThemePalette
 import com.example.data.preferences.CustomVoiceProfile
 import com.example.data.preferences.GeminiModelOption
-import com.example.data.preferences.ReaderFontStyle
 import com.example.data.preferences.ReaderHighlightStyle
 import com.example.data.preferences.ReaderHighlightTheme
 import com.example.data.preferences.ReaderThemeMode
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.preferences.snapToNarrationTempoPreset
 import com.example.data.repository.CadenceRepository
 import com.example.network.GeminiApiKeyMissingException
 import com.example.network.GeminiConnectionTestState
@@ -72,9 +74,17 @@ data class SleepTimerState(
     val isActive: Boolean get() = option != SleepTimerOption.OFF
 }
 
+enum class AudioSyncActionMode {
+    RESYNC_EXISTING_TEXT,
+    RETRANSCRIBE_AUDIO
+}
+
 sealed interface AttachAudioState {
     data object Idle : AttachAudioState
-    data class Running(val stage: TranscriptionStage) : AttachAudioState
+    data class Running(
+        val stage: TranscriptionStage,
+        val mode: AudioSyncActionMode = AudioSyncActionMode.RESYNC_EXISTING_TEXT
+    ) : AttachAudioState
     data class Error(
         val message: UiText,
         val isMissingApiKey: Boolean = false
@@ -636,6 +646,31 @@ class ReaderViewModel(
     }
 
     fun attachAudioFileToBook(uri: Uri) {
+        runAudioSyncOrTranscribe(
+            mode = AudioSyncActionMode.RESYNC_EXISTING_TEXT,
+            newAudioUri = uri
+        )
+    }
+
+    fun resyncExistingTextWithAudio(newAudioUri: Uri? = null) {
+        runAudioSyncOrTranscribe(
+            mode = AudioSyncActionMode.RESYNC_EXISTING_TEXT,
+            newAudioUri = newAudioUri
+        )
+    }
+
+    fun retranscribeBookFromAudio(newAudioUri: Uri? = null) {
+        runAudioSyncOrTranscribe(
+            mode = AudioSyncActionMode.RETRANSCRIBE_AUDIO,
+            newAudioUri = newAudioUri
+        )
+    }
+
+    private fun runAudioSyncOrTranscribe(
+        mode: AudioSyncActionMode,
+        newAudioUri: Uri?
+    ) {
+        if (_attachAudioState.value is AttachAudioState.Running) return
         viewModelScope.launch {
             val prefs = preferences.preferencesFlow.first()
             if (prefs.geminiApiKey.isBlank()) {
@@ -645,38 +680,82 @@ class ReaderViewModel(
                 )
                 return@launch
             }
-            _attachAudioState.value = AttachAudioState.Running(TranscriptionStage.PREPARING)
+            _attachAudioState.value = AttachAudioState.Running(TranscriptionStage.PREPARING, mode)
+            var copiedTempFile: File? = null
             try {
-                val audioMeta = repository.copyAudioUriToAppStorage(uri)
+                val currentBook = repository.getBookById(bookId)
+                val existingAudioPath = currentBook?.audioFilePath
+                val audioMeta = if (newAudioUri != null) {
+                    repository.copyAudioUriToAppStorage(newAudioUri).also {
+                        copiedTempFile = it.localFile
+                    }
+                } else {
+                    val probed = existingAudioPath?.let { repository.probeLocalAudioFile(it) }
+                    if (probed == null) {
+                        _attachAudioState.value = AttachAudioState.Error(
+                            message = UiText.Res(R.string.reader_audio_sync_missing_file)
+                        )
+                        return@launch
+                    }
+                    probed
+                }
+
                 val existingWords = repository.getWordsForBook(bookId)
-                val fullText = existingWords
-                    .groupBy { it.paragraphIndex }
-                    .entries
-                    .sortedBy { it.key }
-                    .joinToString("\n\n") { (_, pWords) -> pWords.joinToString(" ") { it.text } }
+                val providedText = if (mode == AudioSyncActionMode.RESYNC_EXISTING_TEXT) {
+                    val fullText = existingWords
+                        .groupBy { it.paragraphIndex }
+                        .entries
+                        .sortedBy { it.key }
+                        .joinToString("\n\n") { (_, pWords) -> pWords.joinToString(" ") { it.text } }
+                    if (fullText.isBlank()) {
+                        copiedTempFile?.let { runCatching { it.delete() } }
+                        _attachAudioState.value = AttachAudioState.Error(
+                            message = UiText.Res(R.string.reader_error_no_readable_text)
+                        )
+                        return@launch
+                    }
+                    fullText
+                } else {
+                    null
+                }
 
                 val result = geminiClient.transcribeAndSyncAudio(
                     audioFile = audioMeta.localFile,
                     mimeType = audioMeta.mimeType,
-                    providedText = fullText.ifBlank { null },
+                    providedText = providedText,
                     durationMs = audioMeta.durationMs,
                     apiKey = prefs.geminiApiKey,
                     model = prefs.geminiModel,
                     onStage = { stage ->
-                        _attachAudioState.value = AttachAudioState.Running(stage)
+                        _attachAudioState.value = AttachAudioState.Running(stage, mode)
                     }
                 )
 
                 result.fold(
                     onSuccess = { transcription ->
-                        _attachAudioState.value = AttachAudioState.Running(TranscriptionStage.SAVING)
+                        _attachAudioState.value = AttachAudioState.Running(TranscriptionStage.SAVING, mode)
+                        val targetSourceType = if (mode == AudioSyncActionMode.RETRANSCRIBE_AUDIO) {
+                            BookSourceType.AI_TRANSCRIBED
+                        } else {
+                            BookSourceType.TEXT_AUDIO_SYNC
+                        }
                         repository.attachAudioToExistingBook(
                             bookId = bookId,
                             audioFilePath = audioMeta.localFile.absolutePath,
                             durationMs = transcription.computedDurationMs,
                             words = transcription.words,
-                            language = prefs.appLanguage
+                            language = prefs.appLanguage,
+                            sourceType = targetSourceType
                         )
+                        if (newAudioUri != null &&
+                            !existingAudioPath.isNullOrBlank() &&
+                            existingAudioPath != audioMeta.localFile.absolutePath &&
+                            existingAudioPath.startsWith(appContext.filesDir.absolutePath)
+                        ) {
+                            runCatching { File(existingAudioPath).delete() }
+                        }
+                        copiedTempFile = null
+                        _textActiveWordIndex.value = null
                         val refreshedBook = repository.getBookById(bookId)
                         val refreshedWords = repository.getWordsForBook(bookId)
                         if (refreshedBook != null) {
@@ -687,9 +766,16 @@ class ReaderViewModel(
                             )
                         }
                         _attachAudioState.value = AttachAudioState.Idle
-                        _snackbar.value = UiText.Res(R.string.reader_snackbar_voiceover_synced)
+                        _snackbar.value = UiText.Res(
+                            if (mode == AudioSyncActionMode.RETRANSCRIBE_AUDIO) {
+                                R.string.reader_snackbar_audio_retranscribed
+                            } else {
+                                R.string.reader_snackbar_voiceover_synced
+                            }
+                        )
                     },
                     onFailure = { err ->
+                        copiedTempFile?.let { runCatching { it.delete() } }
                         _attachAudioState.value = AttachAudioState.Error(
                             message = err.toUiText(R.string.reader_error_attach_audio_failed),
                             isMissingApiKey = err is GeminiApiKeyMissingException
@@ -697,14 +783,17 @@ class ReaderViewModel(
                     }
                 )
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Attach audio alignment timed out", e)
+                copiedTempFile?.let { runCatching { it.delete() } }
+                Log.e(TAG, "Audio alignment/transcription timed out", e)
                 _attachAudioState.value = AttachAudioState.Error(
                     message = UiText.Res(R.string.reader_error_attach_audio_timeout)
                 )
             } catch (e: CancellationException) {
+                copiedTempFile?.let { runCatching { it.delete() } }
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Attach audio alignment failed", e)
+                copiedTempFile?.let { runCatching { it.delete() } }
+                Log.e(TAG, "Audio alignment/transcription failed", e)
                 _attachAudioState.value = AttachAudioState.Error(
                     message = e.toUiText(R.string.reader_error_attach_audio_generic)
                 )
@@ -1106,16 +1195,17 @@ class ReaderViewModel(
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        val rounded = (Math.round(speed * 20f) / 20f).coerceIn(0.5f, 2.0f)
-        playbackController.setPlaybackSpeed(rounded)
+        val snapped = snapToNarrationTempoPreset(speed)
+        playbackController.setPlaybackSpeed(snapped)
         viewModelScope.launch {
-            preferences.setPlaybackSpeed(rounded)
+            preferences.setPlaybackSpeed(snapped)
         }
     }
 
     fun startSpeechPlayback(startWordIndex: Int? = null) {
         val current = uiState.value
         val book = current.book ?: return
+        if (book.isTtsDisabled) return
         if (current.words.isEmpty()) {
             _snackbar.value = UiText.Res(R.string.reader_error_no_readable_text)
             return
@@ -1136,6 +1226,7 @@ class ReaderViewModel(
     fun setUseSpeechSynthesis(useSpeech: Boolean) {
         val current = uiState.value
         val book = current.book ?: return
+        if (useSpeech && book.isTtsDisabled) return
         playbackController.setUseSpeechSynthesis(
             book = book,
             words = current.words,
@@ -1213,16 +1304,20 @@ class ReaderViewModel(
         viewModelScope.launch { preferences.setThemeMode(mode) }
     }
 
-    fun setFontStyle(style: ReaderFontStyle) {
-        viewModelScope.launch { preferences.setFontStyle(style) }
-    }
-
     fun setHighlightTheme(theme: ReaderHighlightTheme) {
         viewModelScope.launch { preferences.setHighlightTheme(theme) }
     }
 
     fun setHighlightStyle(style: ReaderHighlightStyle) {
         viewModelScope.launch { preferences.setHighlightStyle(style) }
+    }
+
+    fun setHighlightCornerRadiusDp(radiusDp: Float) {
+        viewModelScope.launch { preferences.setHighlightCornerRadiusDp(radiusDp) }
+    }
+
+    fun setActiveWordScale(scale: Float) {
+        viewModelScope.launch { preferences.setActiveWordScale(scale) }
     }
 
     fun setCustomHighlightColorHex(hex: String) {

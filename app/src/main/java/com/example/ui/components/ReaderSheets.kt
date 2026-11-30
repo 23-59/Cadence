@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BorderColor
@@ -38,16 +39,19 @@ import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FormatColorText
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.FormatUnderlined
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighlightOff
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -55,9 +59,11 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShortText
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -85,22 +91,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.SavedPassageEntity
 import com.example.data.preferences.AppAppearanceMode
@@ -108,7 +117,7 @@ import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.AppThemePalette
 import com.example.data.preferences.CadenceHapticMode
 import com.example.data.preferences.GeminiModelOption
-import com.example.data.preferences.ReaderFontStyle
+import com.example.data.preferences.NarrationTempoPresets
 import com.example.data.preferences.ReaderHighlightStyle
 import com.example.data.preferences.ReaderHighlightTheme
 import com.example.data.preferences.ReaderThemeMode
@@ -127,6 +136,7 @@ import com.example.ui.theme.highlightThemeSwatchColors
 import com.example.ui.theme.parseHexColorOrNull
 import com.example.ui.theme.readerVisualColorsFor
 import com.example.util.asString
+import kotlin.math.roundToInt
 import com.example.viewmodel.AiCompanionAction
 import com.example.viewmodel.AiCompanionState
 import com.example.viewmodel.SleepTimerOption
@@ -145,6 +155,7 @@ fun FloatingWordPopoverCard(
     popover: WordPopoverState,
     totalWords: Int,
     hasAudio: Boolean,
+    isTtsDisabled: Boolean = false,
     isDarkSurface: Boolean,
     isSelectionAlreadyHighlighted: Boolean = false,
     hasHighlightedInSelection: Boolean = false,
@@ -432,7 +443,7 @@ fun FloatingWordPopoverCard(
                     onClick = onShare,
                     testTag = "popover_action_share"
                 )
-                if (hasAudio) {
+                if (hasAudio || isTtsDisabled) {
                     SecondaryPopoverChip(
                         label = stringResource(R.string.popover_mark),
                         icon = Icons.Rounded.BookmarkAdd,
@@ -1159,7 +1170,8 @@ fun PlaybackSpeedSheet(
     onDismiss: () -> Unit
 ) {
     val themeSpec = LocalAppThemeSpec.current
-    val presets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+    val activeLocale = LocalActiveLocale.current
+    val presets = NarrationTempoPresets
     CadenceModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = themeSpec.sheetBg,
@@ -1170,8 +1182,8 @@ fun PlaybackSpeedSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 10.dp)
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1200,30 +1212,16 @@ fun PlaybackSpeedSheet(
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = formatPlaybackSpeed(currentSpeed, LocalActiveLocale.current),
+                        text = formatPlaybackSpeed(currentSpeed, activeLocale),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White
                     )
                 }
             }
 
-            Slider(
-                value = currentSpeed,
-                onValueChange = onSelectSpeed,
-                valueRange = 0.5f..2.0f,
-                steps = 29,
-                colors = SliderDefaults.colors(
-                    thumbColor = themeSpec.secondary,
-                    activeTrackColor = themeSpec.primary,
-                    inactiveTrackColor = themeSpec.innerBorder
-                ),
-                modifier = Modifier.testTag("speed_slider")
-            )
-
-            val activeLocale = LocalActiveLocale.current
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 presets.chunked(4).forEach { rowPresets ->
                     Row(
@@ -1232,19 +1230,38 @@ fun PlaybackSpeedSheet(
                     ) {
                         rowPresets.forEach { speed ->
                             val selected = kotlin.math.abs(currentSpeed - speed) < 0.03f
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onSelectSpeed(speed) },
+                            val label = formatPlaybackSpeed(speed, activeLocale)
+                            val optionCd = stringResource(R.string.reader_speed_option_cd, label)
+                            Surface(
                                 shape = CircleShape,
-                                label = { Text(formatPlaybackSpeed(speed, activeLocale)) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = themeSpec.primary,
-                                    selectedLabelColor = Color.White,
-                                    containerColor = themeSpec.innerSurface,
-                                    labelColor = MaterialTheme.colorScheme.onSurface
+                                color = if (selected) themeSpec.primary else themeSpec.innerSurface,
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) themeSpec.secondary.copy(alpha = 0.7f) else themeSpec.innerBorder
                                 ),
-                                modifier = Modifier.testTag("speed_preset_${(speed * 100).toInt()}")
-                            )
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { onSelectSpeed(speed) }
+                                    .semantics { contentDescription = optionCd }
+                                    .testTag("speed_preset_${(speed * 100).toInt()}")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1449,25 +1466,23 @@ fun AppLanguageSelectorSection(
 @Composable
 fun AppearanceSheet(
     preferences: UserPreferences,
-    onSelectAppThemePalette: (AppThemePalette) -> Unit,
-    onSelectAppAppearanceMode: (AppAppearanceMode) -> Unit,
-    onSelectAppLanguage: (AppLanguage) -> Unit,
     onSelectTheme: (ReaderThemeMode) -> Unit,
     onSelectHighlightTheme: (ReaderHighlightTheme) -> Unit,
     onSelectHighlightStyle: (ReaderHighlightStyle) -> Unit,
+    onHighlightCornerRadiusChange: (Float) -> Unit = {},
+    onActiveWordScaleChange: (Float) -> Unit = {},
     onSelectCustomHighlightColor: (String) -> Unit,
     onSelectCustomHighlightTextColor: (String?) -> Unit,
-    onSelectFont: (ReaderFontStyle) -> Unit,
     onFontSizeChange: (Float) -> Unit,
     onLineHeightChange: (Float) -> Unit,
     onAutoScrollChange: (Boolean) -> Unit,
     onSelectCadenceHapticMode: (CadenceHapticMode) -> Unit,
     activeVoiceLabel: String = "",
+    showSpeechSettings: Boolean = true,
     onOpenSpeechSettings: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val activeSpec = LocalAppThemeSpec.current
-    val isDarkGlobal = LocalIsDarkTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     CadenceModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1487,73 +1502,6 @@ fun AppearanceSheet(
             Text(
                 text = stringResource(R.string.reader_theme_title),
                 style = MaterialTheme.typography.titleLarge
-            )
-
-            AppAppearanceModeSelectorSection(
-                currentMode = preferences.appAppearanceMode,
-                onSelectMode = onSelectAppAppearanceMode
-            )
-
-            // App Theme Color Selector Row
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.theme_picker_title),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = preferences.appThemePalette.localizedDisplayName(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = activeSpec.secondary
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    AppThemePalette.entries.forEach { palette ->
-                        val spec = appThemeSpecFor(palette, isDark = isDarkGlobal)
-                        val isSelected = preferences.appThemePalette == palette
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(spec.meshOrb2, spec.meshOrb1, spec.meshOrb3)
-                                    )
-                                )
-                                .border(
-                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                    color = if (isSelected) activeSpec.textPrimary else activeSpec.innerBorder,
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                .clickable { onSelectAppThemePalette(palette) }
-                                .testTag("appearance_palette_${palette.storageKey}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = palette.localizedDisplayName(),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            AppLanguageSelectorSection(
-                currentLanguage = preferences.appLanguage,
-                onSelectLanguage = onSelectAppLanguage
             )
 
             Row(
@@ -1604,47 +1552,11 @@ fun AppearanceSheet(
                 themeSpec = activeSpec,
                 onSelectHighlightTheme = onSelectHighlightTheme,
                 onSelectHighlightStyle = onSelectHighlightStyle,
+                onHighlightCornerRadiusChange = onHighlightCornerRadiusChange,
+                onActiveWordScaleChange = onActiveWordScaleChange,
                 onSelectCustomHighlightColor = onSelectCustomHighlightColor,
                 onSelectCustomHighlightTextColor = onSelectCustomHighlightTextColor
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val fonts = listOf(
-                    ReaderFontStyle.SERIF to R.string.reader_font_serif,
-                    ReaderFontStyle.SANS to R.string.reader_font_sans
-                )
-                fonts.forEach { (style, labelRes) ->
-                    val selected = preferences.fontStyle == style
-                    FrostedGlassSurface(
-                        shape = RoundedCornerShape(16.dp),
-                        style = FrostedGlassDefaults.card(
-                            accentBorderTint = if (selected) activeSpec.primary else null
-                        ),
-                        useLocalHaze = false,
-                        onClick = { onSelectFont(style) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("font_style_${style.storageKey}")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(labelRes),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) activeSpec.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
@@ -1729,54 +1641,56 @@ fun AppearanceSheet(
                 onSelectMode = onSelectCadenceHapticMode
             )
 
-            FrostedGlassSurface(
-                shape = RoundedCornerShape(18.dp),
-                style = FrostedGlassDefaults.card(accentBorderTint = activeSpec.secondary.copy(alpha = 0.45f)),
-                useLocalHaze = false,
-                onClick = onOpenSpeechSettings,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .testTag("appearance_speech_voice_row")
-            ) {
-                Row(
+            if (showSpeechSettings) {
+                FrostedGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    style = FrostedGlassDefaults.card(accentBorderTint = activeSpec.secondary.copy(alpha = 0.45f)),
+                    useLocalHaze = false,
+                    onClick = onOpenSpeechSettings,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("appearance_speech_voice_row")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.RecordVoiceOver,
-                        contentDescription = null,
-                        tint = activeSpec.secondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.speech_appearance_row_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                        Icon(
+                            imageVector = Icons.Rounded.RecordVoiceOver,
+                            contentDescription = null,
+                            tint = activeSpec.secondary,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Text(
-                            text = activeVoiceLabel.ifBlank {
-                                stringResource(R.string.speech_appearance_row_sub)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.speech_appearance_row_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = activeVoiceLabel.ifBlank {
+                                    stringResource(R.string.speech_appearance_row_sub)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
@@ -1882,7 +1796,11 @@ private fun ReaderHighlightTheme.localizedLabel(): String = when (this) {
 private fun ReaderHighlightStyle.localizedLabel(): String = when (this) {
     ReaderHighlightStyle.GLASS_PILL -> stringResource(R.string.highlight_style_pill)
     ReaderHighlightStyle.SOFT_MARKER -> stringResource(R.string.highlight_style_marker)
+    ReaderHighlightStyle.SOLID_CAPSULE -> stringResource(R.string.highlight_style_solid)
+    ReaderHighlightStyle.OUTLINE_FRAME -> stringResource(R.string.highlight_style_outline)
     ReaderHighlightStyle.GLOW_UNDERLINE -> stringResource(R.string.highlight_style_underline)
+    ReaderHighlightStyle.WAVE_UNDERLINE -> stringResource(R.string.highlight_style_wave)
+    ReaderHighlightStyle.HALO_GLOW -> stringResource(R.string.highlight_style_halo)
     ReaderHighlightStyle.ACCENT_INK -> stringResource(R.string.highlight_style_ink)
 }
 
@@ -1892,6 +1810,8 @@ fun ActiveHighlightCustomizationSection(
     themeSpec: AppThemeSpec,
     onSelectHighlightTheme: (ReaderHighlightTheme) -> Unit,
     onSelectHighlightStyle: (ReaderHighlightStyle) -> Unit,
+    onHighlightCornerRadiusChange: (Float) -> Unit = {},
+    onActiveWordScaleChange: (Float) -> Unit = {},
     onSelectCustomHighlightColor: (String) -> Unit,
     onSelectCustomHighlightTextColor: (String?) -> Unit,
     modifier: Modifier = Modifier
@@ -1901,6 +1821,8 @@ fun ActiveHighlightCustomizationSection(
         themeSpec = themeSpec,
         highlightTheme = preferences.highlightTheme,
         highlightStyle = preferences.highlightStyle,
+        highlightCornerRadiusDp = preferences.highlightCornerRadiusDp,
+        activeWordScale = preferences.activeWordScale,
         customHighlightColorHex = preferences.customHighlightColorHex,
         customHighlightTextColorHex = preferences.customHighlightTextColorHex
     )
@@ -1953,82 +1875,72 @@ fun ActiveHighlightCustomizationSection(
                 .testTag("highlight_live_preview"),
             contentAlignment = Alignment.CenterStart
         ) {
+            val previewDensity = LocalDensity.current
+            val previewActiveText = stringResource(R.string.highlight_preview_active)
+            val basePreviewStyle = MaterialTheme.typography.bodyMedium
+            val previewScale = previewColors.activeWordScale.coerceIn(
+                UserPreferences.MIN_ACTIVE_WORD_SCALE,
+                UserPreferences.MAX_ACTIVE_WORD_SCALE
+            )
+            val previewStyle = basePreviewStyle.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = if (basePreviewStyle.fontSize.isSpecified) {
+                    basePreviewStyle.fontSize * previewScale
+                } else {
+                    14.sp * previewScale
+                }
+            )
+            var previewLayout by remember(previewActiveText) { mutableStateOf<TextLayoutResult?>(null) }
+            val previewTightRect = remember(previewLayout, previewActiveText, previewStyle, previewDensity) {
+                val layout = previewLayout ?: return@remember null
+                val fontSizePx = with(previewDensity) {
+                    if (previewStyle.fontSize.isSpecified) previewStyle.fontSize.toPx() else 14.sp.toPx() * previewScale
+                }
+                computeTightWordRect(
+                    layout = layout,
+                    startChar = 0,
+                    endChar = previewActiveText.length,
+                    fontSizePx = fontSizePx
+                )
+            }
+            val previewWavePath = remember { Path() }
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
                     text = stringResource(R.string.highlight_preview_before),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = previewColors.spokenProseColor
+                    style = basePreviewStyle,
+                    color = previewColors.spokenProseColor,
+                    modifier = Modifier.alignByBaseline()
                 )
-                Box(
+                Text(
+                    text = previewActiveText,
+                    style = previewStyle,
+                    color = previewColors.activeWordColor,
+                    onTextLayout = { previewLayout = it },
                     modifier = Modifier
+                        .alignByBaseline()
                         .drawBehind {
-                            val padH = 5.dp.toPx()
-                            val padV = 2.dp.toPx()
-                            val corner = if (previewColors.highlightStyle == ReaderHighlightStyle.SOFT_MARKER) {
-                                6.dp.toPx()
-                            } else {
-                                9.dp.toPx()
-                            }
-                            when (previewColors.highlightStyle) {
-                                ReaderHighlightStyle.GLASS_PILL -> {
-                                    drawRoundRect(
-                                        color = previewColors.activePillColor,
-                                        topLeft = Offset(-padH, -padV),
-                                        size = Size(size.width + padH * 2f, size.height + padV * 2f),
-                                        cornerRadius = CornerRadius(corner, corner)
-                                    )
-                                    drawRoundRect(
-                                        color = previewColors.activePillAccent.copy(alpha = 0.55f),
-                                        topLeft = Offset(-padH, -padV),
-                                        size = Size(size.width + padH * 2f, size.height + padV * 2f),
-                                        cornerRadius = CornerRadius(corner, corner),
-                                        style = Stroke(width = 1.dp.toPx())
-                                    )
-                                }
-                                ReaderHighlightStyle.SOFT_MARKER -> {
-                                    drawRoundRect(
-                                        color = previewColors.activePillColor,
-                                        topLeft = Offset(-padH, -padV),
-                                        size = Size(size.width + padH * 2f, size.height + padV * 2f),
-                                        cornerRadius = CornerRadius(corner, corner)
-                                    )
-                                }
-                                ReaderHighlightStyle.GLOW_UNDERLINE -> {
-                                    val lineTop = size.height - 1.dp.toPx()
-                                    drawRoundRect(
-                                        color = previewColors.activePillAccent.copy(alpha = 0.22f),
-                                        topLeft = Offset(-2.dp.toPx(), lineTop - 2.dp.toPx()),
-                                        size = Size(size.width + 4.dp.toPx(), 6.dp.toPx()),
-                                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                                    )
-                                    drawRoundRect(
-                                        color = previewColors.activePillAccent,
-                                        topLeft = Offset(0f, lineTop),
-                                        size = Size(size.width, 2.5.dp.toPx()),
-                                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                                    )
-                                }
-                                ReaderHighlightStyle.ACCENT_INK -> Unit
-                            }
+                            val rect = previewTightRect ?: return@drawBehind
+                            drawActiveWordHighlight(
+                                rect = rect,
+                                style = previewColors.highlightStyle,
+                                cornerRadiusDp = previewColors.highlightCornerRadiusDp,
+                                activePillColor = previewColors.activePillColor,
+                                activePillAccent = previewColors.activePillAccent,
+                                isDark = previewColors.isDark,
+                                alpha = 1f,
+                                wavePath = previewWavePath
+                            )
                         }
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.highlight_preview_active),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = previewColors.activeWordColor
-                    )
-                }
+                )
                 Text(
                     text = stringResource(R.string.highlight_preview_after),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = basePreviewStyle,
                     color = previewColors.proseColor,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.alignByBaseline()
                 )
             }
         }
@@ -2224,55 +2136,164 @@ fun ActiveHighlightCustomizationSection(
             }
         }
 
-        // 4 Highlight Visual Style Chips
-        Row(
+        // 8 Highlight Visual Style Chips in a 2x4 Grid
+        val styles = listOf(
+            ReaderHighlightStyle.GLASS_PILL to Icons.Rounded.AutoAwesome,
+            ReaderHighlightStyle.SOFT_MARKER to Icons.Rounded.BorderColor,
+            ReaderHighlightStyle.SOLID_CAPSULE to Icons.Rounded.Label,
+            ReaderHighlightStyle.OUTLINE_FRAME to Icons.Rounded.CropFree,
+            ReaderHighlightStyle.GLOW_UNDERLINE to Icons.Rounded.FormatUnderlined,
+            ReaderHighlightStyle.WAVE_UNDERLINE to Icons.Rounded.Waves,
+            ReaderHighlightStyle.HALO_GLOW to Icons.Rounded.BlurOn,
+            ReaderHighlightStyle.ACCENT_INK to Icons.Rounded.FormatColorText
+        )
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val styles = listOf(
-                ReaderHighlightStyle.GLASS_PILL to Icons.Rounded.AutoAwesome,
-                ReaderHighlightStyle.SOFT_MARKER to Icons.Rounded.BorderColor,
-                ReaderHighlightStyle.GLOW_UNDERLINE to Icons.Rounded.FormatUnderlined,
-                ReaderHighlightStyle.ACCENT_INK to Icons.Rounded.FormatColorText
-            )
-            styles.forEach { (style, icon) ->
-                val selected = preferences.highlightStyle == style
-                FrostedGlassSurface(
-                    shape = RoundedCornerShape(14.dp),
-                    style = FrostedGlassDefaults.card(
-                        accentBorderTint = if (selected) previewColors.activePillAccent else null
-                    ),
-                    useLocalHaze = false,
-                    onClick = { onSelectHighlightStyle(style) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .testTag("highlight_style_${style.storageKey}")
+            styles.chunked(4).forEach { rowStyles ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = if (selected) previewColors.activePillAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = style.localizedLabel(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) previewColors.activePillAccent else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    rowStyles.forEach { (style, icon) ->
+                        val selected = preferences.highlightStyle == style
+                        FrostedGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            style = FrostedGlassDefaults.card(
+                                accentBorderTint = if (selected) previewColors.activePillAccent else null
+                            ),
+                            useLocalHaze = false,
+                            onClick = { onSelectHighlightStyle(style) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("highlight_style_${style.storageKey}")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) previewColors.activePillAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = style.localizedLabel(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) previewColors.activePillAccent else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+
+        // Active Word Size Slider
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FormatSize,
+                        contentDescription = null,
+                        tint = previewColors.activePillAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.highlight_active_word_size_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = formatPlaybackSpeed(
+                        preferences.activeWordScale,
+                        LocalActiveLocale.current
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = previewColors.activePillAccent
+                )
+            }
+            Slider(
+                value = preferences.activeWordScale,
+                onValueChange = { value ->
+                    val snapped = ((value * 20f).roundToInt() / 20f)
+                        .coerceIn(
+                            UserPreferences.MIN_ACTIVE_WORD_SCALE,
+                            UserPreferences.MAX_ACTIVE_WORD_SCALE
+                        )
+                    onActiveWordScaleChange(snapped)
+                },
+                valueRange = UserPreferences.MIN_ACTIVE_WORD_SCALE..UserPreferences.MAX_ACTIVE_WORD_SCALE,
+                colors = SliderDefaults.colors(
+                    thumbColor = previewColors.activePillAccent,
+                    activeTrackColor = previewColors.activePillAccent
+                ),
+                modifier = Modifier.testTag("highlight_active_word_size_slider")
+            )
+        }
+
+        // Active Word Box Corner Radius Slider
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RoundedCorner,
+                        contentDescription = null,
+                        tint = previewColors.activePillAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.highlight_corner_radius_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        R.string.highlight_corner_radius_dp,
+                        formatLocalizedNumber(
+                            preferences.highlightCornerRadiusDp.roundToInt(),
+                            LocalActiveLocale.current
+                        )
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = previewColors.activePillAccent
+                )
+            }
+            Slider(
+                value = preferences.highlightCornerRadiusDp,
+                onValueChange = { value -> onHighlightCornerRadiusChange(value.roundToInt().toFloat()) },
+                valueRange = UserPreferences.MIN_HIGHLIGHT_CORNER_RADIUS_DP..UserPreferences.MAX_HIGHLIGHT_CORNER_RADIUS_DP,
+                colors = SliderDefaults.colors(
+                    thumbColor = previewColors.activePillAccent,
+                    activeTrackColor = previewColors.activePillAccent
+                ),
+                modifier = Modifier.testTag("highlight_corner_radius_slider")
+            )
         }
     }
 }

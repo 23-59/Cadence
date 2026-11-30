@@ -65,16 +65,6 @@ enum class ReaderThemeMode(val storageKey: String) {
     }
 }
 
-enum class ReaderFontStyle(val storageKey: String) {
-    SERIF("serif"),
-    SANS("sans");
-
-    companion object {
-        fun fromKey(key: String?): ReaderFontStyle =
-            entries.firstOrNull { it.storageKey == key } ?: SERIF
-    }
-}
-
 enum class ReaderHighlightTheme(val storageKey: String) {
     THEME_SYNCED("theme_synced"),
     SOLAR_AMBER("solar_amber"),
@@ -93,7 +83,11 @@ enum class ReaderHighlightTheme(val storageKey: String) {
 enum class ReaderHighlightStyle(val storageKey: String) {
     GLASS_PILL("glass_pill"),
     SOFT_MARKER("soft_marker"),
+    SOLID_CAPSULE("solid_capsule"),
+    OUTLINE_FRAME("outline_frame"),
     GLOW_UNDERLINE("glow_underline"),
+    WAVE_UNDERLINE("wave_underline"),
+    HALO_GLOW("halo_glow"),
     ACCENT_INK("accent_ink");
 
     companion object {
@@ -144,9 +138,10 @@ data class UserPreferences(
     val appAppearanceMode: AppAppearanceMode = AppAppearanceMode.DARK,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val themeMode: ReaderThemeMode = ReaderThemeMode.DEEP_NIGHT,
-    val fontStyle: ReaderFontStyle = ReaderFontStyle.SERIF,
     val highlightTheme: ReaderHighlightTheme = ReaderHighlightTheme.THEME_SYNCED,
     val highlightStyle: ReaderHighlightStyle = ReaderHighlightStyle.GLASS_PILL,
+    val highlightCornerRadiusDp: Float = DEFAULT_HIGHLIGHT_CORNER_RADIUS_DP,
+    val activeWordScale: Float = DEFAULT_ACTIVE_WORD_SCALE,
     val customHighlightColorHex: String = DEFAULT_CUSTOM_HIGHLIGHT_HEX,
     val customHighlightTextColorHex: String? = null,
     val fontSizeSp: Float = 20f,
@@ -169,6 +164,12 @@ data class UserPreferences(
 
     companion object {
         const val DEFAULT_CUSTOM_HIGHLIGHT_HEX = "#FFB648"
+        const val DEFAULT_HIGHLIGHT_CORNER_RADIUS_DP = 6f
+        const val MIN_HIGHLIGHT_CORNER_RADIUS_DP = 0f
+        const val MAX_HIGHLIGHT_CORNER_RADIUS_DP = 16f
+        const val DEFAULT_ACTIVE_WORD_SCALE = 1.15f
+        const val MIN_ACTIVE_WORD_SCALE = 1.0f
+        const val MAX_ACTIVE_WORD_SCALE = 1.4f
         const val INSIGHTS_UNLOCK_DELAY_MS = 24L * 60L * 60L * 1000L
     }
 }
@@ -179,9 +180,10 @@ class UserPreferencesRepository(private val context: Context) {
         val APP_APPEARANCE_MODE = stringPreferencesKey("app_appearance_mode")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
-        val FONT_STYLE = stringPreferencesKey("font_style")
         val HIGHLIGHT_THEME = stringPreferencesKey("highlight_theme")
         val HIGHLIGHT_STYLE = stringPreferencesKey("highlight_style")
+        val HIGHLIGHT_CORNER_RADIUS_DP = floatPreferencesKey("highlight_corner_radius_dp")
+        val ACTIVE_WORD_SCALE = floatPreferencesKey("active_word_scale")
         val CUSTOM_HIGHLIGHT_COLOR_HEX = stringPreferencesKey("custom_highlight_color_hex")
         val CUSTOM_HIGHLIGHT_TEXT_COLOR_HEX = stringPreferencesKey("custom_highlight_text_color_hex")
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
@@ -211,9 +213,17 @@ class UserPreferencesRepository(private val context: Context) {
             appAppearanceMode = AppAppearanceMode.fromKey(prefs[Keys.APP_APPEARANCE_MODE]),
             appLanguage = AppLanguage.fromKey(prefs[Keys.APP_LANGUAGE]),
             themeMode = ReaderThemeMode.fromKey(prefs[Keys.THEME_MODE]),
-            fontStyle = ReaderFontStyle.fromKey(prefs[Keys.FONT_STYLE]),
             highlightTheme = ReaderHighlightTheme.fromKey(prefs[Keys.HIGHLIGHT_THEME]),
             highlightStyle = ReaderHighlightStyle.fromKey(prefs[Keys.HIGHLIGHT_STYLE]),
+            highlightCornerRadiusDp = (prefs[Keys.HIGHLIGHT_CORNER_RADIUS_DP]
+                ?: UserPreferences.DEFAULT_HIGHLIGHT_CORNER_RADIUS_DP)
+                .coerceIn(
+                    UserPreferences.MIN_HIGHLIGHT_CORNER_RADIUS_DP,
+                    UserPreferences.MAX_HIGHLIGHT_CORNER_RADIUS_DP
+                ),
+            activeWordScale = clampActiveWordScale(
+                prefs[Keys.ACTIVE_WORD_SCALE] ?: UserPreferences.DEFAULT_ACTIVE_WORD_SCALE
+            ),
             customHighlightColorHex = prefs[Keys.CUSTOM_HIGHLIGHT_COLOR_HEX]
                 ?.takeIf { it.isNotBlank() }
                 ?: UserPreferences.DEFAULT_CUSTOM_HIGHLIGHT_HEX,
@@ -221,7 +231,7 @@ class UserPreferencesRepository(private val context: Context) {
                 ?.takeIf { it.isNotBlank() },
             fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 20f).coerceIn(16f, 28f),
             lineHeightMultiplier = (prefs[Keys.LINE_HEIGHT] ?: 1.65f).coerceIn(1.3f, 2.0f),
-            playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            playbackSpeed = snapToNarrationTempoPreset(prefs[Keys.PLAYBACK_SPEED] ?: 1.0f),
             autoScrollEnabled = prefs[Keys.AUTO_SCROLL] ?: true,
             cadenceHapticMode = CadenceHapticMode.fromKey(prefs[Keys.CADENCE_HAPTIC_MODE]),
             insightsFirstTrackedAtMs = prefs[Keys.INSIGHTS_FIRST_TRACKED_AT_MS] ?: 0L,
@@ -277,16 +287,22 @@ class UserPreferencesRepository(private val context: Context) {
         context.cadenceDataStore.edit { it[Keys.THEME_MODE] = mode.storageKey }
     }
 
-    suspend fun setFontStyle(style: ReaderFontStyle) {
-        context.cadenceDataStore.edit { it[Keys.FONT_STYLE] = style.storageKey }
-    }
-
     suspend fun setHighlightTheme(theme: ReaderHighlightTheme) {
         context.cadenceDataStore.edit { it[Keys.HIGHLIGHT_THEME] = theme.storageKey }
     }
 
     suspend fun setHighlightStyle(style: ReaderHighlightStyle) {
         context.cadenceDataStore.edit { it[Keys.HIGHLIGHT_STYLE] = style.storageKey }
+    }
+
+    suspend fun setHighlightCornerRadiusDp(radiusDp: Float) {
+        val clamped = clampHighlightCornerRadiusDp(radiusDp)
+        context.cadenceDataStore.edit { it[Keys.HIGHLIGHT_CORNER_RADIUS_DP] = clamped }
+    }
+
+    suspend fun setActiveWordScale(scale: Float) {
+        val clamped = clampActiveWordScale(scale)
+        context.cadenceDataStore.edit { it[Keys.ACTIVE_WORD_SCALE] = clamped }
     }
 
     suspend fun setCustomHighlightColorHex(hex: String, activateCustomTheme: Boolean = true) {
@@ -323,7 +339,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setPlaybackSpeed(speed: Float) {
-        context.cadenceDataStore.edit { it[Keys.PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f) }
+        context.cadenceDataStore.edit { it[Keys.PLAYBACK_SPEED] = snapToNarrationTempoPreset(speed) }
     }
 
     suspend fun setAutoScrollEnabled(enabled: Boolean) {
@@ -465,3 +481,29 @@ class UserPreferencesRepository(private val context: Context) {
         return array.toString()
     }
 }
+
+val NarrationTempoPresets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+
+fun snapToNarrationTempoPreset(speed: Float): Float {
+    val clamped = speed.coerceIn(0.5f, 2.0f)
+    return NarrationTempoPresets.minByOrNull { kotlin.math.abs(it - clamped) } ?: 1.0f
+}
+
+fun clampHighlightCornerRadiusDp(radiusDp: Float): Float =
+    radiusDp.coerceIn(
+        UserPreferences.MIN_HIGHLIGHT_CORNER_RADIUS_DP,
+        UserPreferences.MAX_HIGHLIGHT_CORNER_RADIUS_DP
+    )
+
+fun clampActiveWordScale(scale: Float): Float {
+    val clamped = scale.coerceIn(
+        UserPreferences.MIN_ACTIVE_WORD_SCALE,
+        UserPreferences.MAX_ACTIVE_WORD_SCALE
+    )
+    val snapped = kotlin.math.round(clamped * 20f) / 20f
+    return snapped.coerceIn(
+        UserPreferences.MIN_ACTIVE_WORD_SCALE,
+        UserPreferences.MAX_ACTIVE_WORD_SCALE
+    )
+}
+

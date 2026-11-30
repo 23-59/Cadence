@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,7 +65,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -131,9 +132,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.SyncedWordEntity
 import com.example.data.preferences.CadenceHapticMode
-import com.example.data.preferences.ReaderFontStyle
 import com.example.network.TranscriptionStage
 import com.example.ui.components.AppearanceSheet
+import com.example.ui.components.AudioSyncActionSheet
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.BookmarksSheet
 import com.example.ui.components.CadenceHaptics
@@ -163,7 +164,6 @@ import com.example.ui.components.formatSecondsCountdown
 import com.example.ui.components.formatWordCount
 import com.example.ui.components.localizedDisplayName
 import com.example.ui.theme.FrauncesFontFamily
-import com.example.ui.theme.JakartaFontFamily
 import com.example.ui.theme.LiterataFontFamily
 import com.example.ui.theme.LocalActiveLocale
 import com.example.ui.theme.LocalAppThemeSpec
@@ -201,11 +201,14 @@ fun ReaderScreen(
         themeSpec = themeSpec,
         highlightTheme = prefs.highlightTheme,
         highlightStyle = prefs.highlightStyle,
+        highlightCornerRadiusDp = prefs.highlightCornerRadiusDp,
+        activeWordScale = prefs.activeWordScale,
         customHighlightColorHex = prefs.customHighlightColorHex,
         customHighlightTextColorHex = prefs.customHighlightTextColorHex
     )
     val book = uiState.book
     val playback = uiState.playback
+    val isTtsDisabled = book?.isTtsDisabled == true
     val isVoiceActive = playback.hasActiveVoiceOrAudio
     val ttsCatalogState by viewModel.ttsCatalogState.collectAsStateWithLifecycle()
     val isSpeakingPreview by viewModel.isSpeakingPreview.collectAsStateWithLifecycle()
@@ -215,7 +218,8 @@ fun ReaderScreen(
         containsPersianOrArabic(book?.title.orEmpty()) ||
             uiState.words.take(500).any { containsPersianOrArabic(it.text) }
     }
-    val isPersianTtsUnavailable = isPersianBookText &&
+    val isPersianTtsUnavailable = !isTtsDisabled &&
+        isPersianBookText &&
         ttsCatalogState.isReady &&
         !ttsCatalogState.isPersianSupported
 
@@ -265,14 +269,14 @@ fun ReaderScreen(
         wasVoicePlaying = isNowPlaying
     }
 
-    LaunchedEffect(book?.id, isPersianBookText) {
-        if (book != null && isPersianBookText && !ttsCatalogState.isReady) {
+    LaunchedEffect(book?.id, isPersianBookText, isTtsDisabled) {
+        if (book != null && !isTtsDisabled && isPersianBookText && !ttsCatalogState.isReady) {
             viewModel.refreshTtsCatalog()
         }
     }
 
-    LaunchedEffect(showPersianTtsAlert) {
-        if (showPersianTtsAlert) {
+    LaunchedEffect(showPersianTtsAlert, isTtsDisabled) {
+        if (showPersianTtsAlert && !isTtsDisabled) {
             chromeVisible = true
         }
     }
@@ -280,11 +284,40 @@ fun ReaderScreen(
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showAppearanceSheet by remember { mutableStateOf(false) }
     var showSpeechVoiceSheet by remember { mutableStateOf(false) }
+    var showAudioSyncSheet by remember { mutableStateOf(false) }
+    var pendingSyncAudioUri by remember(book?.id) { mutableStateOf<Uri?>(null) }
+    var wasSyncRunningWhileSheetOpen by remember { mutableStateOf(false) }
     var showSleepSheet by remember { mutableStateOf(false) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
     var showAiCompanionSheet by remember { mutableStateOf(false) }
     var showAiSettingsSheet by remember { mutableStateOf(false) }
     var pendingPassageTriple by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
+
+    LaunchedEffect(isTtsDisabled) {
+        if (isTtsDisabled) {
+            showSpeechVoiceSheet = false
+        }
+    }
+
+    LaunchedEffect(uiState.attachAudioState, showAudioSyncSheet) {
+        when (uiState.attachAudioState) {
+            is AttachAudioState.Running -> {
+                if (showAudioSyncSheet) {
+                    wasSyncRunningWhileSheetOpen = true
+                }
+            }
+            AttachAudioState.Idle -> {
+                if (wasSyncRunningWhileSheetOpen) {
+                    wasSyncRunningWhileSheetOpen = false
+                    pendingSyncAudioUri = null
+                    showAudioSyncSheet = false
+                }
+            }
+            is AttachAudioState.Error -> {
+                wasSyncRunningWhileSheetOpen = false
+            }
+        }
+    }
 
     var autoScrollPausedByUser by remember(book?.id) { mutableStateOf(false) }
     var isProgrammaticAutoScrolling by remember { mutableStateOf(false) }
@@ -299,6 +332,14 @@ fun ReaderScreen(
     val audioAttachPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(viewModel::attachAudioFileToBook) }
+
+    val syncAudioFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingSyncAudioUri = uri
+        }
+    }
 
     var hasRestoredInitialScroll by remember(book?.id) { mutableStateOf(false) }
     var userHasScrolledAfterRestore by remember(book?.id) { mutableStateOf(false) }
@@ -626,10 +667,7 @@ fun ReaderScreen(
     val proseFontFamily = if (isPersianProse) {
         VazirmatnFontFamily
     } else {
-        when (prefs.fontStyle) {
-            ReaderFontStyle.SERIF -> LiterataFontFamily
-            ReaderFontStyle.SANS -> JakartaFontFamily
-        }
+        LiterataFontFamily
     }
     val proseTextStyle = remember(prefs.fontSizeSp, prefs.lineHeightMultiplier, proseFontFamily, isPersianProse) {
         TextStyle(
@@ -993,6 +1031,7 @@ fun ReaderScreen(
                         popover = popover,
                         totalWords = uiState.words.size,
                         hasAudio = isVoiceActive,
+                        isTtsDisabled = isTtsDisabled,
                         isDarkSurface = readerColors.isDark,
                         isSelectionAlreadyHighlighted = isAlreadyHighlighted,
                         hasHighlightedInSelection = hasHighlightedInSelection,
@@ -1179,6 +1218,8 @@ fun ReaderScreen(
                             playbackSpeed = playback.playbackSpeed,
                             sleepTimer = uiState.sleepTimer,
                             bookmarkCount = uiState.bookmarks.size,
+                            isTtsDisabled = isTtsDisabled,
+                            attachState = uiState.attachAudioState,
                             colors = readerColors,
                             hazeState = readerOverlayHazeState,
                             onSeekMs = { ms ->
@@ -1205,8 +1246,8 @@ fun ReaderScreen(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 viewModel.setPlaybackSpeed(speed)
                             },
-                            onOpenSpeed = { showSpeedSheet = true },
                             onOpenVoices = { showSpeechVoiceSheet = true },
+                            onOpenAudioSync = { showAudioSyncSheet = true },
                             onOpenSleep = { showSleepSheet = true },
                             onOpenBookmarks = { showBookmarksSheet = true },
                             modifier = Modifier.widthIn(max = 680.dp)
@@ -1217,6 +1258,7 @@ fun ReaderScreen(
                             bookmarkCount = uiState.bookmarks.size,
                             activeVoiceLabel = activeVoiceLabel,
                             isPersianTtsUnavailable = isPersianTtsUnavailable,
+                            isTtsDisabled = isTtsDisabled,
                             colors = readerColors,
                             hazeState = readerOverlayHazeState,
                             onStartSpeech = {
@@ -1286,29 +1328,30 @@ fun ReaderScreen(
     if (showAppearanceSheet) {
         AppearanceSheet(
             preferences = prefs,
-            onSelectAppThemePalette = viewModel::setAppThemePalette,
-            onSelectAppAppearanceMode = viewModel::setAppAppearanceMode,
-            onSelectAppLanguage = viewModel::setAppLanguage,
             onSelectTheme = viewModel::setThemeMode,
             onSelectHighlightTheme = viewModel::setHighlightTheme,
             onSelectHighlightStyle = viewModel::setHighlightStyle,
+            onHighlightCornerRadiusChange = viewModel::setHighlightCornerRadiusDp,
+            onActiveWordScaleChange = viewModel::setActiveWordScale,
             onSelectCustomHighlightColor = viewModel::setCustomHighlightColorHex,
             onSelectCustomHighlightTextColor = viewModel::setCustomHighlightTextColorHex,
-            onSelectFont = viewModel::setFontStyle,
             onFontSizeChange = viewModel::setFontSizeSp,
             onLineHeightChange = viewModel::setLineHeightMultiplier,
             onAutoScrollChange = viewModel::setAutoScrollEnabled,
             onSelectCadenceHapticMode = viewModel::setCadenceHapticMode,
             activeVoiceLabel = activeVoiceLabel,
+            showSpeechSettings = !isTtsDisabled,
             onOpenSpeechSettings = {
                 showAppearanceSheet = false
-                showSpeechVoiceSheet = true
+                if (!isTtsDisabled) {
+                    showSpeechVoiceSheet = true
+                }
             },
             onDismiss = { showAppearanceSheet = false }
         )
     }
 
-    if (showSpeechVoiceSheet && book != null) {
+    if (showSpeechVoiceSheet && book != null && !isTtsDisabled) {
         SpeechVoiceSheet(
             bookHasAudio = book.hasAudio,
             isSpeechMode = playback.isSpeechMode,
@@ -1346,7 +1389,34 @@ fun ReaderScreen(
         )
     }
 
-    if (showPersianTtsAlert) {
+    if (showAudioSyncSheet && book != null) {
+        AudioSyncActionSheet(
+            audioDurationMs = book.durationMs,
+            wordCount = uiState.words.size,
+            attachState = uiState.attachAudioState,
+            pendingNewAudioUri = pendingSyncAudioUri,
+            onPickNewAudio = { syncAudioFilePicker.launch(arrayOf("audio/*")) },
+            onClearPendingNewAudio = { pendingSyncAudioUri = null },
+            onResyncText = { newUri ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.resyncExistingTextWithAudio(newUri)
+            },
+            onRetranscribeAudio = { newUri ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.retranscribeBookFromAudio(newUri)
+            },
+            onDismissError = viewModel::dismissAttachAudioError,
+            onOpenAiSettings = { showAiSettingsSheet = true },
+            onDismiss = {
+                showAudioSyncSheet = false
+                if (uiState.attachAudioState !is AttachAudioState.Running) {
+                    pendingSyncAudioUri = null
+                }
+            }
+        )
+    }
+
+    if (showPersianTtsAlert && !isTtsDisabled) {
         CadenceAlertDialog(
             onDismissRequest = viewModel::dismissPersianTtsUnavailablePrompt,
             containerColor = themeSpec.sheetBg,
@@ -1759,6 +1829,8 @@ private fun FrostedWaveformPlayerDeck(
     playbackSpeed: Float,
     sleepTimer: SleepTimerState,
     bookmarkCount: Int,
+    isTtsDisabled: Boolean,
+    attachState: AttachAudioState,
     colors: ReaderVisualColors,
     hazeState: HazeState,
     onSeekMs: (Long) -> Unit,
@@ -1766,8 +1838,8 @@ private fun FrostedWaveformPlayerDeck(
     onTogglePlayPause: () -> Unit,
     onSkipForward: () -> Unit,
     onSelectSpeed: (Float) -> Unit,
-    onOpenSpeed: () -> Unit,
     onOpenVoices: () -> Unit,
+    onOpenAudioSync: () -> Unit,
     onOpenSleep: () -> Unit,
     onOpenBookmarks: () -> Unit,
     modifier: Modifier = Modifier
@@ -1775,11 +1847,8 @@ private fun FrostedWaveformPlayerDeck(
     val activeLocale = LocalActiveLocale.current
     val safeDuration = durationMs.coerceAtLeast(1L)
     val progress = (currentMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-    val fineTuneCd = stringResource(
-        R.string.reader_speed_fine_tune_cd,
-        formatPlaybackSpeed(playbackSpeed, activeLocale)
-    )
     val voicesCd = stringResource(R.string.reader_voices_cd)
+    val audioSyncCd = stringResource(R.string.audio_sync_button_cd)
 
     FrostedGlassSurface(
         shape = RoundedCornerShape(30.dp),
@@ -1819,52 +1888,109 @@ private fun FrostedWaveformPlayerDeck(
                     color = colors.secondaryAccent
                 )
 
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenVoices)
-                        .semantics { contentDescription = voicesCd }
-                        .testTag("reader_voices_button")
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isSpeechMode) {
-                            colors.primaryAccent.copy(alpha = 0.16f)
-                        } else {
-                            colors.proseColor.copy(alpha = 0.08f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSpeechMode) colors.primaryAccent.copy(alpha = 0.45f)
-                            else colors.proseColor.copy(alpha = 0.16f)
-                        )
+                if (isTtsDisabled) {
+                    val isSyncRunning = attachState is AttachAudioState.Running
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenAudioSync)
+                            .semantics { contentDescription = audioSyncCd }
+                            .testTag("reader_audio_sync_button")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isSyncRunning) {
+                                colors.primaryAccent.copy(alpha = 0.18f)
+                            } else {
+                                colors.proseColor.copy(alpha = 0.08f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSyncRunning) colors.primaryAccent.copy(alpha = 0.55f)
+                                else colors.proseColor.copy(alpha = 0.16f)
+                            )
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RecordVoiceOver,
-                                contentDescription = null,
-                                tint = if (isSpeechMode) colors.primaryAccent else colors.secondaryAccent,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = if (isSpeechMode) {
-                                    activeVoiceLabel
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (isSyncRunning) {
+                                    CircularProgressIndicator(
+                                        color = colors.primaryAccent,
+                                        strokeWidth = 1.8.dp,
+                                        modifier = Modifier.size(12.dp)
+                                    )
                                 } else {
-                                    stringResource(R.string.speech_button_label)
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.proseColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 150.dp)
+                                    Icon(
+                                        imageVector = Icons.Rounded.Sync,
+                                        contentDescription = null,
+                                        tint = colors.primaryAccent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.audio_sync_button_label),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.proseColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 132.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenVoices)
+                            .semantics { contentDescription = voicesCd }
+                            .testTag("reader_voices_button")
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isSpeechMode) {
+                                colors.primaryAccent.copy(alpha = 0.16f)
+                            } else {
+                                colors.proseColor.copy(alpha = 0.08f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSpeechMode) colors.primaryAccent.copy(alpha = 0.45f)
+                                else colors.proseColor.copy(alpha = 0.16f)
                             )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RecordVoiceOver,
+                                    contentDescription = null,
+                                    tint = if (isSpeechMode) colors.primaryAccent else colors.secondaryAccent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (isSpeechMode) {
+                                        activeVoiceLabel
+                                    } else {
+                                        stringResource(R.string.speech_button_label)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.proseColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 132.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1876,109 +2002,15 @@ private fun FrostedWaveformPlayerDeck(
                 )
             }
 
-            // Primary Transport Row
+            // Evenly Distributed Symmetrical Transport Row (Play/Pause strictly centered)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = colors.proseColor.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, colors.proseColor.copy(alpha = 0.16f)),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenSpeed)
-                        .semantics { contentDescription = fineTuneCd }
-                        .testTag("reader_speed_button")
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Speed,
-                            contentDescription = null,
-                            tint = colors.primaryAccent,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = formatPlaybackSpeed(playbackSpeed, activeLocale),
-                            style = MaterialTheme.typography.labelMedium,
-                            letterSpacing = 0.sp,
-                            color = colors.proseColor
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onSkipBack,
-                    modifier = Modifier.testTag("reader_skip_back_15")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Replay10,
-                        contentDescription = stringResource(R.string.reader_skip_back_15),
-                        tint = colors.proseColor,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-
-                // Luminous Sunset Gradient Play/Pause Medallion
-                LiquidGradientButtonBox(
-                    onClick = onTogglePlayPause,
-                    modifier = Modifier
-                        .size(58.dp)
-                        .testTag("reader_play_pause_button")
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) {
-                            stringResource(R.string.reader_pause)
-                        } else {
-                            stringResource(R.string.reader_play)
-                        },
-                        tint = Color.White,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(32.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onSkipForward,
-                    modifier = Modifier.testTag("reader_skip_forward_15")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Forward10,
-                        contentDescription = stringResource(R.string.reader_skip_forward_15),
-                        tint = colors.proseColor,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onOpenSleep,
-                        modifier = Modifier.testTag("reader_sleep_button")
-                    ) {
-                        if (sleepTimer.isActive && sleepTimer.remainingSeconds > 0) {
-                            Text(
-                                text = formatSecondsCountdown(sleepTimer.remainingSeconds, activeLocale),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.secondaryAccent
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Bedtime,
-                                contentDescription = stringResource(R.string.reader_sleep_timer),
-                                tint = if (sleepTimer.isActive) colors.secondaryAccent else colors.proseColor,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                    }
-
                     IconButton(
                         onClick = onOpenBookmarks,
                         modifier = Modifier.testTag("reader_bookmarks_drawer_button")
@@ -1989,6 +2021,92 @@ private fun FrostedWaveformPlayerDeck(
                             tint = if (bookmarkCount > 0) colors.primaryAccent else colors.proseColor,
                             modifier = Modifier.size(21.dp)
                         )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconButton(
+                        onClick = onSkipBack,
+                        modifier = Modifier.testTag("reader_skip_back_15")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Replay10,
+                            contentDescription = stringResource(R.string.reader_skip_back_15),
+                            tint = colors.proseColor,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Luminous Sunset Gradient Play/Pause Medallion
+                    LiquidGradientButtonBox(
+                        onClick = onTogglePlayPause,
+                        modifier = Modifier
+                            .size(58.dp)
+                            .testTag("reader_play_pause_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) {
+                                stringResource(R.string.reader_pause)
+                            } else {
+                                stringResource(R.string.reader_play)
+                            },
+                            tint = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(32.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconButton(
+                        onClick = onSkipForward,
+                        modifier = Modifier.testTag("reader_skip_forward_15")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Forward10,
+                            contentDescription = stringResource(R.string.reader_skip_forward_15),
+                            tint = colors.proseColor,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconButton(
+                        onClick = onOpenSleep,
+                        modifier = Modifier.testTag("reader_sleep_button")
+                    ) {
+                        if (sleepTimer.isActive && sleepTimer.remainingSeconds > 0) {
+                            Text(
+                                text = formatSecondsCountdown(sleepTimer.remainingSeconds, activeLocale),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.secondaryAccent,
+                                maxLines = 1
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = stringResource(R.string.reader_sleep_timer),
+                                tint = if (sleepTimer.isActive) colors.secondaryAccent else colors.proseColor,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -2095,6 +2213,7 @@ private fun FrostedSilentAttachDeck(
     bookmarkCount: Int,
     activeVoiceLabel: String,
     isPersianTtsUnavailable: Boolean,
+    isTtsDisabled: Boolean = false,
     colors: ReaderVisualColors,
     hazeState: HazeState,
     onStartSpeech: () -> Unit,
@@ -2205,42 +2324,46 @@ private fun FrostedSilentAttachDeck(
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.proseColor
                             )
-                            Text(
-                                text = activeVoiceLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.secondaryAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (!isTtsDisabled) {
+                                Text(
+                                    text = activeVoiceLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.secondaryAccent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.proseColor.copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, colors.proseColor.copy(alpha = 0.16f)),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
-                                .clickable(onClick = onOpenVoices)
-                                .testTag("silent_voices_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        if (!isTtsDisabled) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.proseColor.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, colors.proseColor.copy(alpha = 0.16f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onOpenVoices)
+                                    .testTag("silent_voices_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.RecordVoiceOver,
-                                    contentDescription = null,
-                                    tint = colors.secondaryAccent,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.speech_button_label),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.proseColor,
-                                    maxLines = 1
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.RecordVoiceOver,
+                                        contentDescription = null,
+                                        tint = colors.secondaryAccent,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.speech_button_label),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.proseColor,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
 
@@ -2256,7 +2379,7 @@ private fun FrostedSilentAttachDeck(
                         }
                     }
 
-                    if (isPersianTtsUnavailable) {
+                    if (isPersianTtsUnavailable && !isTtsDisabled) {
                         val warnColor = Color(0xFFF59E0B)
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -2296,34 +2419,36 @@ private fun FrostedSilentAttachDeck(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        LiquidGradientButtonBox(
-                            onClick = onStartSpeech,
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("reader_start_speech_button")
-                        ) {
-                            Row(
+                        if (!isTtsDisabled) {
+                            LiquidGradientButtonBox(
+                                onClick = onStartSpeech,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("reader_start_speech_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = stringResource(R.string.speech_listen_action),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = stringResource(R.string.speech_listen_action),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 

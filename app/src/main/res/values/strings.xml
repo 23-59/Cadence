@@ -89,13 +89,11 @@
     <string name="reader_speed_title">Narration Tempo</string>
     <string name="reader_speed_desc">Adjust voiceover cadence smoothly without pitch distortion.</string>
     <string name="reader_speed_option_cd">Playback speed %1$s</string>
-    <string name="reader_speed_fine_tune_cd">Fine-tune playback speed (%1$s)</string>
+    <string name="reader_speed_fine_tune_cd">Choose narration tempo (%1$s)</string>
     <string name="reader_theme_title">Glass Surface &amp; Type</string>
     <string name="reader_theme_night">Sunset Glass</string>
     <string name="reader_theme_light">Frosted Pearl</string>
     <string name="reader_theme_paper">Parchment</string>
-    <string name="reader_font_serif">Literata Serif</string>
-    <string name="reader_font_sans">Jakarta Sans</string>
     <string name="reader_font_size">Type Scale</string>
     <string name="reader_line_spacing">Leading</string>
     <string name="reader_auto_scroll">Auto-Follow Voice</string>
@@ -183,8 +181,15 @@
     <string name="highlight_sv_cd">Select color saturation and brightness</string>
     <string name="highlight_style_pill">Glass Pill</string>
     <string name="highlight_style_marker">Marker</string>
+    <string name="highlight_style_solid">Solid Pill</string>
+    <string name="highlight_style_outline">Outline</string>
     <string name="highlight_style_underline">Underline</string>
+    <string name="highlight_style_wave">Wave</string>
+    <string name="highlight_style_halo">Halo Glow</string>
     <string name="highlight_style_ink">Ink Only</string>
+    <string name="highlight_corner_radius_title">Box Corner Radius</string>
+    <string name="highlight_corner_radius_dp">%1$s dp</string>
+    <string name="highlight_active_word_size_title">Active Word Size</string>
 
     <!-- Gemini AI Companion Sheet -->
     <string name="ai_companion_title">Gemini Companion</string>
@@ -522,14 +527,33 @@
     <string name="selected">Selected</string>
 
     <!-- Welcome & Language/Theme Settings -->
-    <string name="welcome_badge_new">WELCOME</string>
     <string name="welcome_title">Welcome to Cadence</string>
     <string name="welcome_subtitle">Synchronize voiceovers with living typography, tailor your theme, and read effortlessly in English or Persian.</string>
-    <string name="welcome_skip_cta">Skip</string>
     <string name="welcome_enter_library_cta">Save &amp; Enter Library</string>
     <string name="welcome_quick_setup_overline">ESSENTIAL SETTINGS</string>
     <string name="welcome_quick_setup_title">Language &amp; Theme</string>
     <string name="welcome_quick_setup_sub">Choose your preferred language, light or dark appearance, and color palette.</string>
     <string name="welcome_section_atmosphere_title">Language &amp; Atmosphere</string>
     <string name="welcome_section_atmosphere_sub">Choose app language, dark or light theme, and liquid glass palette.</string>
+
+    <!-- Audio Sync & Re-transcription -->
+    <string name="audio_sync_button_label">Audio Sync</string>
+    <string name="audio_sync_button_cd">Audio sync and transcription options</string>
+    <string name="audio_sync_sheet_title">Audio Sync &amp; Transcription</string>
+    <string name="audio_sync_sheet_subtitle">Re-sync timestamps with your text or re-transcribe from the audio.</string>
+    <string name="audio_sync_current_source_title">Attached Audio Track</string>
+    <string name="audio_sync_current_source_meta">%1$s • %2$s words</string>
+    <string name="audio_sync_new_file_selected">Selected new audio: %1$s</string>
+    <string name="audio_sync_pick_new_file">Pick New Audio</string>
+    <string name="audio_sync_use_current">Use Attached</string>
+    <string name="audio_sync_resync_title">Re-sync Text with Audio</string>
+    <string name="audio_sync_resync_new_title">Sync Text with New Audio</string>
+    <string name="audio_sync_resync_desc">Keeps your current text intact and recalculates word-by-word timestamps.</string>
+    <string name="audio_sync_retranscribe_title">Re-transcribe from Audio</string>
+    <string name="audio_sync_retranscribe_new_title">Transcribe New Audio</string>
+    <string name="audio_sync_retranscribe_desc">Generates fresh text and timings directly from the audio. Replaces current text.</string>
+    <string name="audio_sync_retranscribe_confirm_prompt">Replace current book text with a fresh transcription?</string>
+    <string name="audio_sync_retranscribe_confirm_cta">Confirm Re-transcribe</string>
+    <string name="reader_audio_sync_missing_file">Attached audio file was not found. Pick an audio file to continue.</string>
+    <string name="reader_snackbar_audio_retranscribed">Audio re-transcribed and synced word-by-word!</string>
 </resources>

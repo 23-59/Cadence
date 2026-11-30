@@ -250,8 +250,8 @@ class GlobalPlaybackController(
         val currentBook = _activeBook.value
         val currentSnap = engine.state.value
 
-        // If this exact book is already running in Speech Synthesis mode, keep it active seamlessly
-        if (currentBook != null && currentBook.id == book.id && _isSpeechMode.value) {
+        // If this exact book is already running in Speech Synthesis mode (and TTS is still allowed), keep it active seamlessly
+        if (currentBook != null && currentBook.id == book.id && _isSpeechMode.value && !book.isTtsDisabled) {
             _activeBook.value = book
             _words.value = words
             if (explicitStartWord != null) {
@@ -340,7 +340,7 @@ class GlobalPlaybackController(
         startWordIndex: Int?,
         playbackSpeed: Float
     ) {
-        if (words.isEmpty()) return
+        if (book.isTtsDisabled || words.isEmpty()) return
         val isPersianBook = containsPersianOrArabic(book.title) ||
             words.take(500).any { containsPersianOrArabic(it.text) }
         if (isPersianBook && !hasActivePersianVoiceConfigured()) {
@@ -384,6 +384,7 @@ class GlobalPlaybackController(
         playbackSpeed: Float
     ) {
         if (useSpeech) {
+            if (book.isTtsDisabled) return
             val isPersianBook = containsPersianOrArabic(book.title) ||
                 words.take(500).any { containsPersianOrArabic(it.text) }
             if (isPersianBook && !hasActivePersianVoiceConfigured()) {
@@ -452,6 +453,8 @@ class GlobalPlaybackController(
         words: List<SyncedWordEntity>,
         playbackSpeed: Float
     ) {
+        finalizePlayingElapsedAndFlush(resetAfter = true)
+        engine.pause()
         ttsEngine.releasePlayback()
         _isSpeechMode.value = false
         _activeBook.value = book

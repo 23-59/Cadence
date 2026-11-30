@@ -89,13 +89,11 @@
     <string name="reader_speed_title">سرعت روایت</string>
     <string name="reader_speed_desc">سرعت خوانش گوینده را بدون تغییر زیر و بمی صدا تنظیم کنید.</string>
     <string name="reader_speed_option_cd">سرعت پخش %1$s</string>
-    <string name="reader_speed_fine_tune_cd">تنظیم دقیق سرعت پخش (%1$s)</string>
+    <string name="reader_speed_fine_tune_cd">انتخاب سرعت روایت (%1$s)</string>
     <string name="reader_theme_title">سطح شیشه‌ای و فونت</string>
     <string name="reader_theme_night">شیشه غروب</string>
     <string name="reader_theme_light">مروارید مات</string>
     <string name="reader_theme_paper">کاغذ گرم</string>
-    <string name="reader_font_serif">فونت سریف</string>
-    <string name="reader_font_sans">فونت سنس</string>
     <string name="reader_font_size">اندازه قلم</string>
     <string name="reader_line_spacing">فاصله خطوط</string>
     <string name="reader_auto_scroll">پیمایش خودکار با صدا</string>
@@ -183,8 +181,15 @@
     <string name="highlight_sv_cd">انتخاب غلظت و روشنایی رنگ</string>
     <string name="highlight_style_pill">حباب شیشه‌ای</string>
     <string name="highlight_style_marker">ماژیک</string>
+    <string name="highlight_style_solid">کپسول پر</string>
+    <string name="highlight_style_outline">قاب خطی</string>
     <string name="highlight_style_underline">خط زیرین</string>
+    <string name="highlight_style_wave">موج زیرین</string>
+    <string name="highlight_style_halo">هاله نور</string>
     <string name="highlight_style_ink">فقط رنگ متن</string>
+    <string name="highlight_corner_radius_title">انحنای گوشه کادر</string>
+    <string name="highlight_corner_radius_dp">%1$s واحد</string>
+    <string name="highlight_active_word_size_title">اندازه واژه فعال</string>
 
     <!-- Gemini AI Companion Sheet -->
     <string name="ai_companion_title">همراه جمینای</string>
@@ -522,14 +527,33 @@
     <string name="selected">انتخاب‌شده</string>
 
     <!-- صفحه خوش‌آمدگویی و تنظیمات زبان و پوسته -->
-    <string name="welcome_badge_new">خوش‌آمدید</string>
     <string name="welcome_title">به کدنس خوش آمدید</string>
     <string name="welcome_subtitle">صدای گوینده را با متن زنده همگام کنید، ظاهر دلخواه خود را بسازید و به فارسی یا انگلیسی بخوانید.</string>
-    <string name="welcome_skip_cta">رد شدن</string>
     <string name="welcome_enter_library_cta">ذخیره و ورود به کتابخانه</string>
     <string name="welcome_quick_setup_overline">تنظیمات ضروری</string>
     <string name="welcome_quick_setup_title">زبان و پوسته</string>
     <string name="welcome_quick_setup_sub">زبان برنامه، حالت روشن یا تاریک و پالت رنگی دلخواه خود را انتخاب کنید.</string>
     <string name="welcome_section_atmosphere_title">زبان و فضای بصری</string>
     <string name="welcome_section_atmosphere_sub">زبان برنامه، حالت روشن یا تاریک و پالت رنگی شیشه‌ای را انتخاب کنید.</string>
+
+    <!-- همگام‌سازی و پیاده‌سازی مجدد صوت -->
+    <string name="audio_sync_button_label">همگام‌سازی صوت</string>
+    <string name="audio_sync_button_cd">گزینه‌های همگام‌سازی و پیاده‌سازی صوت</string>
+    <string name="audio_sync_sheet_title">همگام‌سازی و پیاده‌سازی صوت</string>
+    <string name="audio_sync_sheet_subtitle">زمان‌بندی واژه‌ها را دوباره تنظیم کنید یا متن را از روی صوت بازنویسی کنید.</string>
+    <string name="audio_sync_current_source_title">فایل صوتی متصل</string>
+    <string name="audio_sync_current_source_meta">%1$s • %2$s واژه</string>
+    <string name="audio_sync_new_file_selected">صوت جدید انتخاب شد: %1$s</string>
+    <string name="audio_sync_pick_new_file">انتخاب صوت جدید</string>
+    <string name="audio_sync_use_current">استفاده از صوت فعلی</string>
+    <string name="audio_sync_resync_title">همگام‌سازی مجدد متن با صوت</string>
+    <string name="audio_sync_resync_new_title">همگام‌سازی متن با صوت جدید</string>
+    <string name="audio_sync_resync_desc">متن و بندهای فعلی را حفظ می‌کند و زمان‌بندی واژه به واژه را دوباره می‌سازد.</string>
+    <string name="audio_sync_retranscribe_title">پیاده‌سازی مجدد از روی صوت</string>
+    <string name="audio_sync_retranscribe_new_title">پیاده‌سازی صوت جدید</string>
+    <string name="audio_sync_retranscribe_desc">متن و زمان‌بندی تازه از روی فایل صوتی می‌سازد و جایگزین متن فعلی می‌شود.</string>
+    <string name="audio_sync_retranscribe_confirm_prompt">آیا متن فعلی کتاب با پیاده‌سازی تازه جایگزین شود؟</string>
+    <string name="audio_sync_retranscribe_confirm_cta">تایید پیاده‌سازی مجدد</string>
+    <string name="reader_audio_sync_missing_file">فایل صوتی متصل پیدا نشد. برای ادامه یک فایل صوتی انتخاب کنید.</string>
+    <string name="reader_snackbar_audio_retranscribed">فایل صوتی دوباره پیاده‌سازی و واژه‌به‌واژه همگام شد!</string>
 </resources>

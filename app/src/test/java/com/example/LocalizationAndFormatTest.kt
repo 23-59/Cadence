@@ -209,6 +209,36 @@ class LocalizationAndFormatTest {
             val value = faEntries[key].orEmpty()
             assertTrue("Expected Persian characters in '$key': $value", persianRegex.containsMatchIn(value))
         }
+
+        val backgroundTranscriptionKeys = listOf(
+            "notification_channel_progress_name",
+            "notification_channel_progress_desc",
+            "notification_channel_complete_name",
+            "notification_channel_complete_desc",
+            "notification_transcription_default_title",
+            "notification_sync_default_title",
+            "notification_transcription_starting",
+            "notification_transcription_cancel",
+            "notification_transcription_ready_title",
+            "notification_transcription_ready_body",
+            "notification_sync_ready_title",
+            "notification_sync_ready_body",
+            "notification_transcription_failed_title",
+            "import_background_hint",
+            "import_cancel_transcription",
+            "library_active_transcription_title",
+            "import_error_transcription_already_running",
+            "import_error_transcription_cancelled",
+            "notification_progress_eta_finish",
+            "notification_progress_eta_finish_with_left",
+            "notification_eta_under_minute",
+            "notification_eta_minutes",
+            "notification_eta_hours_minutes"
+        )
+        backgroundTranscriptionKeys.forEach { key ->
+            val value = faEntries[key].orEmpty()
+            assertTrue("Expected Persian characters in '$key': $value", persianRegex.containsMatchIn(value))
+        }
     }
 
     @Test

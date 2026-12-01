@@ -133,6 +133,7 @@ import com.example.ui.theme.LocalAppThemeSpec
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalIsPersianLocale
 import com.example.ui.theme.parseHexColor
+import com.example.service.TranscriptionJobState
 import com.example.viewmodel.AppContainer
 import com.example.viewmodel.ImportMode
 import com.example.viewmodel.ImportViewModel
@@ -143,6 +144,8 @@ import com.example.viewmodel.SavedViewModel
 import com.example.viewmodel.WelcomeViewModel
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -205,7 +208,11 @@ private data class AppShellPrefs(
 )
 
 @Composable
-fun CadenceApp(container: AppContainer) {
+fun CadenceApp(
+    container: AppContainer,
+    pendingOpenBookId: StateFlow<Long?> = MutableStateFlow(null),
+    onConsumePendingOpenBookId: () -> Unit = {}
+) {
     val libraryViewModel: LibraryViewModel = viewModel(factory = container.libraryViewModelFactory)
     val importViewModel: ImportViewModel = viewModel(factory = container.importViewModelFactory)
     val savedViewModel: SavedViewModel = viewModel(factory = container.savedViewModelFactory)
@@ -338,6 +345,19 @@ fun CadenceApp(container: AppContainer) {
                 }
             }
 
+            val notificationBookId by pendingOpenBookId.collectAsStateWithLifecycle()
+            LaunchedEffect(notificationBookId) {
+                val targetBookId = notificationBookId ?: return@LaunchedEffect
+                if (targetBookId > 0L) {
+                    onConsumePendingOpenBookId()
+                    container.transcriptionCoordinator.consumeCompletionForBook(targetBookId)
+                    importViewModel.consumeSuccessIfForBook(targetBookId)
+                    navController.navigate(CadenceRoutes.reader(targetBookId)) {
+                        launchSingleTop = true
+                    }
+                }
+            }
+
         // Dynamic cover-synced mesh accents harmonizing with the active user-selected theme palette
         val orb1 = accentHexPair?.first?.let { parseHexColor(it, themeSpec.meshOrb1) } ?: themeSpec.meshOrb1
         val orb2 = themeSpec.meshOrb2
@@ -458,7 +478,21 @@ fun CadenceApp(container: AppContainer) {
                                                         navController.navigate(CadenceRoutes.reader(bookId))
                                                     }
                                                 },
-                                                onDeleteBook = libraryViewModel::deleteBook
+                                                onDeleteBook = libraryViewModel::deleteBook,
+                                                onOpenActiveTranscription = {
+                                                    val job = libraryState.activeTranscriptionJob
+                                                    if (job is TranscriptionJobState.Running) {
+                                                        val targetBookId = job.targetBookId
+                                                        if (!job.isImportJob && targetBookId != null) {
+                                                            navController.navigate(CadenceRoutes.reader(targetBookId))
+                                                        } else {
+                                                            navigateTopLevel(CadenceRoutes.IMPORT)
+                                                        }
+                                                    }
+                                                },
+                                                onCancelActiveTranscription = {
+                                                    libraryViewModel.cancelActiveTranscription(view.context)
+                                                }
                                             )
                                         }
 

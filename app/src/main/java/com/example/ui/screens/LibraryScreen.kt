@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -110,6 +111,10 @@ import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.AppThemePalette
 import com.example.data.preferences.GeminiModelOption
 import com.example.network.GeminiConnectionTestState
+import com.example.network.TranscriptionStage
+import com.example.service.TranscriptionEtaEstimator
+import com.example.service.TranscriptionJobState
+import com.example.service.TranscriptionNotificationHelper
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.CadenceAlertDialog
 import com.example.ui.components.FrostedGlassDefaults
@@ -158,6 +163,8 @@ fun LibraryScreen(
     onStartImport: (ImportMode) -> Unit,
     onOpenDemoGuide: () -> Unit,
     onDeleteBook: (BookEntity) -> Unit,
+    onOpenActiveTranscription: () -> Unit = {},
+    onCancelActiveTranscription: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val themeSpec = LocalAppThemeSpec.current
@@ -228,6 +235,25 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .widthIn(max = 680.dp)
                     )
+                }
+            }
+
+            val activeJob = uiState.activeTranscriptionJob
+            if (activeJob is TranscriptionJobState.Running) {
+                item(key = "active_background_transcription") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ActiveTranscriptionBannerCard(
+                            job = activeJob,
+                            onOpen = onOpenActiveTranscription,
+                            onCancel = onCancelActiveTranscription,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 680.dp)
+                        )
+                    }
                 }
             }
 
@@ -2085,6 +2111,159 @@ private fun FolioGlassGridCard(
                             .height(3.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveTranscriptionBannerCard(
+    job: TranscriptionJobState.Running,
+    onOpen: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val themeSpec = LocalAppThemeSpec.current
+    val activeLocale = LocalActiveLocale.current
+    val context = LocalContext.current
+    val showChunkProgress =
+        (job.stage == TranscriptionStage.TRANSCRIBING || job.stage == TranscriptionStage.AUDITING) &&
+            job.totalChunks > 1
+    val stageLabel = when {
+        job.stage == TranscriptionStage.AUDITING && job.totalChunks > 1 -> stringResource(
+            R.string.import_status_auditing_progress,
+            formatLocalizedNumber((job.completedChunks + 1).coerceAtMost(job.totalChunks), activeLocale),
+            formatLocalizedNumber(job.totalChunks, activeLocale)
+        )
+        job.stage == TranscriptionStage.AUDITING -> stringResource(R.string.import_status_auditing)
+        showChunkProgress -> stringResource(
+            R.string.import_status_transcribing_progress,
+            formatLocalizedNumber((job.completedChunks + 1).coerceAtMost(job.totalChunks), activeLocale),
+            formatLocalizedNumber(job.totalChunks, activeLocale)
+        )
+        job.stage == TranscriptionStage.PREPARING -> stringResource(R.string.import_status_preparing)
+        job.stage == TranscriptionStage.UPLOADING -> stringResource(R.string.import_status_uploading)
+        job.stage == TranscriptionStage.TRANSCRIBING -> stringResource(R.string.import_status_transcribing)
+        else -> stringResource(R.string.import_status_saving)
+    }
+    val etaText = remember(job.estimatedRemainingMs, job.estimatedFinishTimeMs, activeLocale) {
+        TranscriptionNotificationHelper.formatEstimatedFinishText(
+            localizedContext = context,
+            locale = activeLocale,
+            estimatedRemainingMs = job.estimatedRemainingMs,
+            estimatedFinishTimeMs = job.estimatedFinishTimeMs
+        )
+    }
+    val progressFraction = TranscriptionEtaEstimator.computeProgressFraction(
+        stage = job.stage,
+        completedChunks = job.completedChunks,
+        totalChunks = job.totalChunks,
+        isRetranscribeMode = job.isRetranscribeMode
+    )
+    val resolvedTitle = job.displayTitle.ifBlank {
+        stringResource(
+            if (job.isImportJob) R.string.notification_transcription_default_title
+            else R.string.notification_sync_default_title
+        )
+    }
+
+    FrostedGlassSurface(
+        shape = RoundedCornerShape(20.dp),
+        style = FrostedGlassDefaults.elevatedCard(accentBorderTint = themeSpec.primary),
+        useLocalHaze = false,
+        onClick = onOpen,
+        modifier = modifier.testTag("library_active_transcription_banner")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(themeSpec.primary.copy(alpha = 0.18f))
+                        .border(1.dp, themeSpec.primary.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = themeSpec.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.library_active_transcription_title),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = themeSpec.secondary
+                    )
+                    Text(
+                        text = resolvedTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (!etaText.isNullOrBlank()) "$stageLabel • $etaText" else stageLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (job.stage != TranscriptionStage.SAVING) {
+                    TextButton(
+                        onClick = onCancel,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_cancel_transcription_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.import_cancel_transcription),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+
+            if (progressFraction != null) {
+                LinearProgressIndicator(
+                    progress = { progressFraction },
+                    color = themeSpec.primary,
+                    trackColor = themeSpec.innerSurface,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                )
+            } else {
+                LinearProgressIndicator(
+                    color = themeSpec.primary,
+                    trackColor = themeSpec.innerSurface,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                )
             }
         }
     }

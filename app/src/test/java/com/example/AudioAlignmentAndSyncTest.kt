@@ -375,4 +375,60 @@ class AudioAlignmentAndSyncTest {
         assertTrue(expanded[1].endMs <= expanded[2].startMs)
         assertEquals(950L, expanded[3].startMs)
     }
+
+    @Test
+    fun transcriptionEtaEstimator_estimatesInitialBaselineAndObservedPaceAndProgressFraction() {
+        // Initial baseline for 25-minute audio before chunks start
+        val initialRem = com.example.service.TranscriptionEtaEstimator.estimateRemainingMs(
+            stage = com.example.network.TranscriptionStage.PREPARING,
+            completedChunks = 0,
+            totalChunks = 0,
+            isRetranscribeMode = true,
+            audioDurationMs = 1_500_000L,
+            elapsedSinceProcessingStartMs = 0L
+        )
+        assertEquals(240_000L, initialRem)
+
+        // Observed pace during 2-pass transcribe+audit across 10 chunks: 2 completed chunks = 4 passes in 40_000ms => 10_000ms/pass.
+        // While auditing chunk index 2 (completedChunks = 2, stage = AUDITING -> 5 passes done, 15 passes left -> ~151_500ms).
+        val observedRem = com.example.service.TranscriptionEtaEstimator.estimateRemainingMs(
+            stage = com.example.network.TranscriptionStage.AUDITING,
+            completedChunks = 2,
+            totalChunks = 10,
+            isRetranscribeMode = true,
+            audioDurationMs = 1_500_000L,
+            elapsedSinceProcessingStartMs = 40_000L
+        )
+        assertTrue(observedRem != null && observedRem in 120_000L..160_000L)
+
+        // Saving stage returns null ETA
+        assertEquals(
+            null,
+            com.example.service.TranscriptionEtaEstimator.estimateRemainingMs(
+                stage = com.example.network.TranscriptionStage.SAVING,
+                completedChunks = 10,
+                totalChunks = 10,
+                isRetranscribeMode = true,
+                audioDurationMs = 1_500_000L,
+                elapsedSinceProcessingStartMs = 200_000L
+            )
+        )
+
+        // Progress fraction accounts for 2 passes per chunk when retranscribing vs 1 pass when syncing
+        val twoPassAuditingChunk2 = com.example.service.TranscriptionEtaEstimator.computeProgressFraction(
+            stage = com.example.network.TranscriptionStage.AUDITING,
+            completedChunks = 2,
+            totalChunks = 10,
+            isRetranscribeMode = true
+        )!!
+        assertEquals(0.25f, twoPassAuditingChunk2, 0.001f)
+
+        val onePassSyncChunk2 = com.example.service.TranscriptionEtaEstimator.computeProgressFraction(
+            stage = com.example.network.TranscriptionStage.TRANSCRIBING,
+            completedChunks = 2,
+            totalChunks = 10,
+            isRetranscribeMode = false
+        )!!
+        assertEquals(0.20f, onePassSyncChunk2, 0.001f)
+    }
 }

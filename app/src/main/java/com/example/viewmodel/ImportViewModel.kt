@@ -21,6 +21,9 @@ import com.example.network.GeminiTranscriptionClient
 import com.example.network.TranscriptionHints
 import com.example.network.TranscriptionLanguageHint
 import com.example.network.TranscriptionStage
+import com.example.service.TranscriptionCoordinator
+import com.example.service.TranscriptionJobState
+import com.example.service.TranscriptionRequest
 import com.example.ui.theme.AtelierCoverPalettes
 import com.example.ui.theme.CoverPalette
 import com.example.util.UiText
@@ -54,7 +57,10 @@ sealed interface ImportProcessState {
     data class Running(
         val stage: TranscriptionStage,
         val completedChunks: Int = 0,
-        val totalChunks: Int = 0
+        val totalChunks: Int = 0,
+        val isRetranscribeMode: Boolean = true,
+        val estimatedRemainingMs: Long? = null,
+        val estimatedFinishTimeMs: Long? = null
     ) : ImportProcessState
     data class Success(val createdBookId: Long) : ImportProcessState
     data class Error(
@@ -94,16 +100,55 @@ class ImportViewModel(
     private val appContext: Context,
     private val repository: CadenceRepository,
     private val preferencesRepository: UserPreferencesRepository,
-    private val geminiClient: GeminiTranscriptionClient
+    private val geminiClient: GeminiTranscriptionClient,
+    private val transcriptionCoordinator: TranscriptionCoordinator
 ) : ViewModel() {
 
     private val _form = MutableStateFlow(ImportFormState())
 
     val uiState: StateFlow<ImportUiState> = combine(
         _form,
-        preferencesRepository.preferencesFlow
-    ) { form, prefs ->
-        ImportUiState(form = form, preferences = prefs)
+        preferencesRepository.preferencesFlow,
+        transcriptionCoordinator.jobState
+    ) { form, prefs, jobState ->
+        val effectiveProcessState = when (jobState) {
+            is TranscriptionJobState.Running -> {
+                if (jobState.isImportJob) {
+                    ImportProcessState.Running(
+                        stage = jobState.stage,
+                        completedChunks = jobState.completedChunks,
+                        totalChunks = jobState.totalChunks,
+                        isRetranscribeMode = jobState.isRetranscribeMode,
+                        estimatedRemainingMs = jobState.estimatedRemainingMs,
+                        estimatedFinishTimeMs = jobState.estimatedFinishTimeMs
+                    )
+                } else {
+                    form.processState
+                }
+            }
+            is TranscriptionJobState.Completed -> {
+                if (jobState.isImportJob) {
+                    ImportProcessState.Success(jobState.bookId)
+                } else {
+                    form.processState
+                }
+            }
+            is TranscriptionJobState.Failed -> {
+                if (jobState.isImportJob) {
+                    ImportProcessState.Error(
+                        message = jobState.message,
+                        isMissingApiKey = jobState.isMissingApiKey
+                    )
+                } else {
+                    form.processState
+                }
+            }
+            TranscriptionJobState.Idle -> form.processState
+        }
+        ImportUiState(
+            form = form.copy(processState = effectiveProcessState),
+            preferences = prefs
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
@@ -111,6 +156,7 @@ class ImportViewModel(
     )
 
     fun selectMode(mode: ImportMode) {
+        transcriptionCoordinator.clearFailureForImport()
         _form.update { it.copy(mode = mode, processState = ImportProcessState.Idle) }
     }
 
@@ -260,6 +306,7 @@ class ImportViewModel(
     }
 
     fun onAudioFilePicked(uri: Uri) {
+        transcriptionCoordinator.clearFailureForImport()
         viewModelScope.launch {
             _form.update {
                 it.copy(isCopyingAudio = true, processState = ImportProcessState.Idle)
@@ -457,6 +504,17 @@ class ImportViewModel(
             return
         }
 
+        if (transcriptionCoordinator.isRunning()) {
+            _form.update {
+                it.copy(
+                    processState = ImportProcessState.Error(
+                        UiText.Res(R.string.import_error_transcription_already_running)
+                    )
+                )
+            }
+            return
+        }
+
         viewModelScope.launch {
             val prefs = preferencesRepository.preferencesFlow.first()
             if (prefs.geminiApiKey.isBlank()) {
@@ -470,119 +528,41 @@ class ImportViewModel(
                 }
                 return@launch
             }
-            _form.update { it.copy(processState = ImportProcessState.Running(TranscriptionStage.PREPARING)) }
+            transcriptionCoordinator.clearFailureForImport()
+            _form.update { it.copy(processState = ImportProcessState.Idle) }
+
+            val request = TranscriptionRequest.NewBookImport(
+                isAutoTranscribe = form.mode == ImportMode.AUTO_TRANSCRIBE,
+                audioFilePath = audio.localFile.absolutePath,
+                audioDisplayName = audio.displayName,
+                mimeType = audio.mimeType,
+                durationMs = audio.durationMs,
+                providedText = if (form.mode == ImportMode.SYNC_PROVIDED_TEXT) form.providedText else null,
+                title = form.title,
+                author = form.author,
+                customCoverPath = form.customCoverPath,
+                accentColorHex = form.selectedPalette.primaryHex,
+                secondaryColorHex = form.selectedPalette.secondaryHex,
+                hints = TranscriptionHints(
+                    languageHint = form.languageHint,
+                    customGlossary = form.customGlossary
+                )
+            )
             try {
-                val result = geminiClient.transcribeAndSyncAudio(
-                    audioFile = audio.localFile,
-                    mimeType = audio.mimeType,
-                    providedText = if (form.mode == ImportMode.SYNC_PROVIDED_TEXT) {
-                        form.providedText
-                    } else null,
-                    durationMs = audio.durationMs,
-                    apiKey = prefs.geminiApiKey,
-                    model = prefs.geminiModel,
-                    hints = TranscriptionHints(
-                        languageHint = form.languageHint,
-                        customGlossary = form.customGlossary
-                    ),
-                    onStage = { stage ->
-                        _form.update { state ->
-                            val prevRunning = state.processState as? ImportProcessState.Running
-                            val keepChunkCount = stage == TranscriptionStage.TRANSCRIBING ||
-                                stage == TranscriptionStage.AUDITING
-                            state.copy(
-                                processState = ImportProcessState.Running(
-                                    stage = stage,
-                                    completedChunks = if (keepChunkCount) {
-                                        prevRunning?.completedChunks ?: 0
-                                    } else 0,
-                                    totalChunks = if (keepChunkCount) {
-                                        prevRunning?.totalChunks ?: 0
-                                    } else 0
-                                )
+                val started = transcriptionCoordinator.submitAndStartService(appContext, request)
+                if (!started) {
+                    _form.update {
+                        it.copy(
+                            processState = ImportProcessState.Error(
+                                UiText.Res(R.string.import_error_transcription_already_running)
                             )
-                        }
-                    },
-                    onProgress = { completed, total ->
-                        _form.update { state ->
-                            state.copy(
-                                processState = ImportProcessState.Running(
-                                    stage = TranscriptionStage.TRANSCRIBING,
-                                    completedChunks = completed,
-                                    totalChunks = total
-                                )
-                            )
-                        }
-                    },
-                    cacheDir = appContext.cacheDir
-                )
-
-                result.fold(
-                    onSuccess = { transcription ->
-                        _form.update { it.copy(processState = ImportProcessState.Running(TranscriptionStage.SAVING)) }
-                        val localizedContext = appContext.withAppLocale(prefs.appLanguage)
-                        val locale = prefs.appLanguage.resolveLocale(appContext.resources.configuration)
-                        val formattedWords = NumberFormat.getIntegerInstance(locale).format(transcription.words.size)
-
-                        val finalTitle = form.title.trim()
-                            .ifBlank { transcription.suggestedTitle }
-                            .ifBlank { audio.displayName.substringBeforeLast('.') }
-                        val finalAuthor = form.author.trim()
-                            .ifBlank { localizedContext.getString(R.string.import_default_audio_author) }
-                        val sourceType = if (form.mode == ImportMode.AUTO_TRANSCRIBE) {
-                            BookSourceType.AI_TRANSCRIBED
-                        } else {
-                            BookSourceType.TEXT_AUDIO_SYNC
-                        }
-                        val book = BookEntity(
-                            title = finalTitle,
-                            author = finalAuthor,
-                            subtitle = if (sourceType == BookSourceType.AI_TRANSCRIBED) {
-                                localizedContext.getString(R.string.import_subtitle_gemini_transcribed, formattedWords)
-                            } else {
-                                localizedContext.getString(R.string.import_subtitle_voice_synced, formattedWords)
-                            },
-                            coverDrawableName = null,
-                            customCoverPath = form.customCoverPath,
-                            accentColorHex = form.selectedPalette.primaryHex,
-                            secondaryColorHex = form.selectedPalette.secondaryHex,
-                            audioFilePath = audio.localFile.absolutePath,
-                            sourceType = sourceType,
-                            durationMs = transcription.computedDurationMs,
-                            lastPositionMs = 0L,
-                            lastWordIndex = 0,
-                            wordCount = transcription.words.size
                         )
-                        val newBookId = repository.createSyncedBook(book, transcription.words)
-                        _form.value = ImportFormState(
-                            mode = form.mode,
-                            processState = ImportProcessState.Success(newBookId)
-                        )
-                    },
-                    onFailure = { error ->
-                        _form.update {
-                            it.copy(
-                                processState = ImportProcessState.Error(
-                                    message = error.toUiText(R.string.import_error_transcription_failed),
-                                    isMissingApiKey = error is GeminiApiKeyMissingException
-                                )
-                            )
-                        }
                     }
-                )
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Transcription timed out", e)
-                _form.update {
-                    it.copy(
-                        processState = ImportProcessState.Error(
-                            UiText.Res(R.string.import_error_transcription_timeout)
-                        )
-                    )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Transcription failed", e)
+                Log.e(TAG, "Failed to start background transcription service", e)
                 _form.update {
                     it.copy(
                         processState = ImportProcessState.Error(
@@ -594,15 +574,43 @@ class ImportViewModel(
         }
     }
 
+    fun cancelActiveTranscription() {
+        transcriptionCoordinator.requestCancel(appContext)
+    }
+
     fun consumeSuccess() {
-        _form.update { it.copy(processState = ImportProcessState.Idle) }
+        val current = uiState.value.form.processState
+        if (current is ImportProcessState.Success) {
+            _form.value = ImportFormState(mode = _form.value.mode)
+            transcriptionCoordinator.consumeCompletionForImport(current.createdBookId)
+        } else {
+            _form.update { it.copy(processState = ImportProcessState.Idle) }
+        }
+    }
+
+    fun consumeSuccessIfForBook(bookId: Long) {
+        val formState = _form.value.processState
+        if (formState is ImportProcessState.Success && formState.createdBookId == bookId) {
+            _form.value = ImportFormState(mode = _form.value.mode)
+        }
+        val jobState = transcriptionCoordinator.jobState.value
+        if (jobState is TranscriptionJobState.Completed && jobState.isImportJob && jobState.bookId == bookId) {
+            _form.value = ImportFormState(mode = _form.value.mode)
+            transcriptionCoordinator.consumeCompletionForImport(bookId)
+        }
     }
 
     fun setGeminiApiKey(apiKey: String) {
         viewModelScope.launch {
             preferencesRepository.setGeminiApiKey(apiKey)
-            if (apiKey.isNotBlank() && (_form.value.processState as? ImportProcessState.Error)?.isMissingApiKey == true) {
-                _form.update { it.copy(processState = ImportProcessState.Idle) }
+            if (apiKey.isNotBlank()) {
+                if ((_form.value.processState as? ImportProcessState.Error)?.isMissingApiKey == true) {
+                    _form.update { it.copy(processState = ImportProcessState.Idle) }
+                }
+                val jobFailed = transcriptionCoordinator.jobState.value as? TranscriptionJobState.Failed
+                if (jobFailed?.isImportJob == true && jobFailed.isMissingApiKey) {
+                    transcriptionCoordinator.clearFailureForImport()
+                }
             }
         }
     }

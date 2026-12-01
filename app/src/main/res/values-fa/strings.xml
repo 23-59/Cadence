@@ -578,4 +578,29 @@
     <string name="popover_edit_stop_clip">توقف پخش</string>
     <string name="popover_edit_save">ذخیره</string>
     <string name="reader_snackbar_words_updated">متن اصلاح و با زمان‌بندی همگام شد!</string>
+
+    <!-- سرویس پس‌زمینه پیاده‌سازی و اعلان‌ها -->
+    <string name="notification_channel_progress_name">پیاده‌سازی در پس‌زمینه</string>
+    <string name="notification_channel_progress_desc">نمایش پیشرفت مداوم هنگام پیاده‌سازی و همگام‌سازی صوت در پس‌زمینه.</string>
+    <string name="notification_channel_complete_name">تکمیل پیاده‌سازی کتاب</string>
+    <string name="notification_channel_complete_desc">اعلان هنگام پایان پیاده‌سازی کتاب و آماده شدن آن برای خوانش همگام با صدای راوی.</string>
+    <string name="notification_transcription_default_title">پیاده‌سازی فایل صوتی</string>
+    <string name="notification_sync_default_title">همگام‌سازی صدای راوی</string>
+    <string name="notification_transcription_starting">در حال آماده‌سازی پیاده‌سازی در پس‌زمینه…</string>
+    <string name="notification_transcription_cancel">لغو</string>
+    <string name="notification_transcription_ready_title">کتاب آماده خوانش همگام است</string>
+    <string name="notification_transcription_ready_body">«%1$s» (%2$s کلمه) با موفقیت پیاده‌سازی شد و آماده خوانش همراه با صدای راوی است.</string>
+    <string name="notification_sync_ready_title">همگام‌سازی صدای راوی آماده است</string>
+    <string name="notification_sync_ready_body">«%1$s» (%2$s کلمه) همگام‌سازی شد و آماده خوانش همراه با صدای راوی است.</string>
+    <string name="notification_transcription_failed_title">خطا در پیاده‌سازی صدا</string>
+    <string name="import_background_hint">در پس‌زمینه اجرا می‌شود؛ می‌توانید برنامه را ببندید و پس از اتمام از طریق اعلان باخبر شوید.</string>
+    <string name="import_cancel_transcription">لغو</string>
+    <string name="library_active_transcription_title">پیاده‌سازی در پس‌زمینه فعال است</string>
+    <string name="import_error_transcription_already_running">یک عملیات پیاده‌سازی دیگر هم‌اکنون در پس‌زمینه در حال اجرا است.</string>
+    <string name="import_error_transcription_cancelled">پیاده‌سازی صدا لغو شد.</string>
+    <string name="notification_progress_eta_finish">پایان تقریبی %1$s</string>
+    <string name="notification_progress_eta_finish_with_left">پایان تقریبی %1$s • %2$s مانده</string>
+    <string name="notification_eta_under_minute">کمتر از ۱ دقیقه</string>
+    <string name="notification_eta_minutes">%1$s دقیقه</string>
+    <string name="notification_eta_hours_minutes">%1$s ساعت و %2$s دقیقه</string>
 </resources>

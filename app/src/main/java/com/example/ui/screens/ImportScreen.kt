@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -83,6 +87,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -95,6 +100,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.preferences.GeminiModelOption
 import com.example.network.TranscriptionStage
+import com.example.service.TranscriptionEtaEstimator
+import com.example.service.TranscriptionNotificationHelper
 import com.example.ui.components.AccuracyHintsCard
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.FrostedGlassDefaults
@@ -155,6 +162,27 @@ fun ImportScreen(
     val coverPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri -> uri?.let(viewModel::onCustomCoverPicked) }
+
+    val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.submitPrimaryAction()
+    }
+    val onPrimarySubmitClick: () -> Unit = {
+        val shouldCheckNotificationPermission = form.mode != ImportMode.PDF_TEXT &&
+            form.pickedAudio != null &&
+            (form.mode == ImportMode.AUTO_TRANSCRIBE || form.providedText.isNotBlank()) &&
+            prefs.geminiApiKey.isNotBlank()
+        if (shouldCheckNotificationPermission &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.submitPrimaryAction()
+        }
+    }
 
     LaunchedEffect(form.processState) {
         val state = form.processState
@@ -240,7 +268,11 @@ fun ImportScreen(
                     stage = processState.stage,
                     completedChunks = processState.completedChunks,
                     totalChunks = processState.totalChunks,
-                    model = prefs.geminiModel
+                    isRetranscribeMode = processState.isRetranscribeMode,
+                    estimatedRemainingMs = processState.estimatedRemainingMs,
+                    estimatedFinishTimeMs = processState.estimatedFinishTimeMs,
+                    model = prefs.geminiModel,
+                    onCancel = viewModel::cancelActiveTranscription
                 )
             }
 
@@ -306,7 +338,7 @@ fun ImportScreen(
 
             LiquidGradientButtonBox(
                 enabled = !isBusy,
-                onClick = viewModel::submitPrimaryAction,
+                onClick = onPrimarySubmitClick,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
@@ -1472,10 +1504,15 @@ private fun LiquidWaveProcessingCard(
     stage: TranscriptionStage,
     completedChunks: Int = 0,
     totalChunks: Int = 0,
-    model: GeminiModelOption
+    isRetranscribeMode: Boolean = true,
+    estimatedRemainingMs: Long? = null,
+    estimatedFinishTimeMs: Long? = null,
+    model: GeminiModelOption,
+    onCancel: () -> Unit = {}
 ) {
     val themeSpec = LocalAppThemeSpec.current
     val activeLocale = LocalActiveLocale.current
+    val context = LocalContext.current
     val showChunkProgress = (stage == TranscriptionStage.TRANSCRIBING || stage == TranscriptionStage.AUDITING) && totalChunks > 1
     val label = when {
         stage == TranscriptionStage.AUDITING && totalChunks > 1 -> stringResource(
@@ -1494,6 +1531,20 @@ private fun LiquidWaveProcessingCard(
         stage == TranscriptionStage.TRANSCRIBING -> stringResource(R.string.import_status_transcribing)
         else -> stringResource(R.string.import_status_saving)
     }
+    val etaText = remember(estimatedRemainingMs, estimatedFinishTimeMs, activeLocale) {
+        TranscriptionNotificationHelper.formatEstimatedFinishText(
+            localizedContext = context,
+            locale = activeLocale,
+            estimatedRemainingMs = estimatedRemainingMs,
+            estimatedFinishTimeMs = estimatedFinishTimeMs
+        )
+    }
+    val progressFraction = TranscriptionEtaEstimator.computeProgressFraction(
+        stage = stage,
+        completedChunks = completedChunks,
+        totalChunks = totalChunks,
+        isRetranscribeMode = isRetranscribeMode
+    )
 
     val infiniteTransition = rememberInfiniteTransition(label = "liquid_studio_wave")
     val phase by infiniteTransition.animateFloat(
@@ -1559,16 +1610,48 @@ private fun LiquidWaveProcessingCard(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    if (!etaText.isNullOrBlank()) {
+                        Text(
+                            text = etaText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = themeSpec.primary
+                        )
+                    }
                     Text(
                         text = stringResource(R.string.import_gemini_engine_footer, model.localizedShortName()),
                         style = MaterialTheme.typography.labelSmall,
                         color = themeSpec.secondary
                     )
                 }
+
+                if (stage != TranscriptionStage.SAVING) {
+                    TextButton(
+                        onClick = onCancel,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("import_cancel_transcription_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.import_cancel_transcription),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
             }
-            if (showChunkProgress) {
+            if (progressFraction != null) {
                 LinearProgressIndicator(
-                    progress = { (completedChunks.toFloat() / totalChunks.toFloat()).coerceIn(0.04f, 1f) },
+                    progress = { progressFraction },
+                    color = themeSpec.primary,
+                    trackColor = themeSpec.innerSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                )
+            } else {
+                LinearProgressIndicator(
                     color = themeSpec.primary,
                     trackColor = themeSpec.innerSurface,
                     modifier = Modifier
@@ -1576,6 +1659,11 @@ private fun LiquidWaveProcessingCard(
                         .clip(CircleShape)
                 )
             }
+            Text(
+                text = stringResource(R.string.import_background_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

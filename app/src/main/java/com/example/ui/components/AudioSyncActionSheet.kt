@@ -61,6 +61,8 @@ import com.example.R
 import com.example.network.TranscriptionHints
 import com.example.network.TranscriptionLanguageHint
 import com.example.network.TranscriptionStage
+import com.example.service.TranscriptionEtaEstimator
+import com.example.service.TranscriptionNotificationHelper
 import com.example.ui.theme.LocalActiveLocale
 import com.example.ui.theme.LocalAppThemeSpec
 import com.example.util.asString
@@ -77,6 +79,7 @@ fun AudioSyncActionSheet(
     onClearPendingNewAudio: () -> Unit,
     onResyncText: (Uri?) -> Unit,
     onRetranscribeAudio: (Uri?, TranscriptionHints) -> Unit,
+    onCancelSync: () -> Unit = {},
     onDismissError: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onDismiss: () -> Unit
@@ -284,6 +287,24 @@ fun AudioSyncActionSheet(
                         running.stage == TranscriptionStage.TRANSCRIBING -> stringResource(R.string.import_status_transcribing)
                         else -> stringResource(R.string.import_status_saving)
                     }
+                    val etaText = remember(
+                        running.estimatedRemainingMs,
+                        running.estimatedFinishTimeMs,
+                        activeLocale
+                    ) {
+                        TranscriptionNotificationHelper.formatEstimatedFinishText(
+                            localizedContext = context,
+                            locale = activeLocale,
+                            estimatedRemainingMs = running.estimatedRemainingMs,
+                            estimatedFinishTimeMs = running.estimatedFinishTimeMs
+                        )
+                    }
+                    val progressFraction = TranscriptionEtaEstimator.computeProgressFraction(
+                        stage = running.stage,
+                        completedChunks = running.completedChunks,
+                        totalChunks = running.totalChunks,
+                        isRetranscribeMode = running.isRetranscribeMode
+                    )
                     FrostedGlassSurface(
                         shape = RoundedCornerShape(18.dp),
                         style = FrostedGlassDefaults.card(accentBorderTint = activeSpec.primary.copy(alpha = 0.5f)),
@@ -299,6 +320,7 @@ fun AudioSyncActionSheet(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -307,18 +329,40 @@ fun AudioSyncActionSheet(
                                     strokeWidth = 2.5.dp,
                                     modifier = Modifier.size(18.dp)
                                 )
-                                Text(
-                                    text = stageText,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Medium
-                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = stageText,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    if (!etaText.isNullOrBlank()) {
+                                        Text(
+                                            text = etaText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = activeSpec.primary
+                                        )
+                                    }
+                                }
+                                if (running.stage != TranscriptionStage.SAVING) {
+                                    TextButton(
+                                        onClick = onCancelSync,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("audio_sync_cancel_button")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.import_cancel_transcription),
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
                             }
-                            if (showChunkProgress) {
+                            if (progressFraction != null) {
                                 LinearProgressIndicator(
-                                    progress = {
-                                        (running.completedChunks.toFloat() / running.totalChunks.toFloat())
-                                            .coerceIn(0.04f, 1f)
-                                    },
+                                    progress = { progressFraction },
                                     color = activeSpec.primary,
                                     trackColor = activeSpec.innerSurface,
                                     modifier = Modifier.fillMaxWidth()
@@ -330,6 +374,11 @@ fun AudioSyncActionSheet(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
+                            Text(
+                                text = stringResource(R.string.import_background_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -133,6 +137,8 @@ import com.example.R
 import com.example.data.local.SyncedWordEntity
 import com.example.data.preferences.CadenceHapticMode
 import com.example.network.TranscriptionStage
+import com.example.service.TranscriptionEtaEstimator
+import com.example.service.TranscriptionNotificationHelper
 import com.example.ui.components.AppearanceSheet
 import com.example.ui.components.AudioSyncActionSheet
 import com.example.ui.components.BookCoverArt
@@ -339,6 +345,24 @@ fun ReaderScreen(
     ) { uri ->
         if (uri != null) {
             pendingSyncAudioUri = uri
+        }
+    }
+
+    var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        pendingNotificationAction?.invoke()
+        pendingNotificationAction = null
+    }
+    val runWithNotificationPermission: (() -> Unit) -> Unit = { action ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingNotificationAction = action
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            action()
         }
     }
 
@@ -1275,7 +1299,12 @@ fun ReaderScreen(
                                 viewModel.startSpeechPlayback()
                             },
                             onOpenVoices = { showSpeechVoiceSheet = true },
-                            onAttachAudio = { audioAttachPicker.launch(arrayOf("audio/*")) },
+                            onAttachAudio = {
+                                runWithNotificationPermission {
+                                    audioAttachPicker.launch(arrayOf("audio/*"))
+                                }
+                            },
+                            onCancelSync = viewModel::cancelActiveAudioSync,
                             onDismissError = viewModel::dismissAttachAudioError,
                             onOpenAiSettings = { showAiSettingsSheet = true },
                             onOpenBookmarks = { showBookmarksSheet = true },
@@ -1404,12 +1433,17 @@ fun ReaderScreen(
             onClearPendingNewAudio = { pendingSyncAudioUri = null },
             onResyncText = { newUri ->
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                viewModel.resyncExistingTextWithAudio(newUri)
+                runWithNotificationPermission {
+                    viewModel.resyncExistingTextWithAudio(newUri)
+                }
             },
             onRetranscribeAudio = { newUri, hints ->
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                viewModel.retranscribeBookFromAudio(newUri, hints)
+                runWithNotificationPermission {
+                    viewModel.retranscribeBookFromAudio(newUri, hints)
+                }
             },
+            onCancelSync = viewModel::cancelActiveAudioSync,
             onDismissError = viewModel::dismissAttachAudioError,
             onOpenAiSettings = { showAiSettingsSheet = true },
             onDismiss = {
@@ -2224,11 +2258,13 @@ private fun FrostedSilentAttachDeck(
     onStartSpeech: () -> Unit,
     onOpenVoices: () -> Unit,
     onAttachAudio: () -> Unit,
+    onCancelSync: () -> Unit = {},
     onDismissError: () -> Unit,
     onOpenAiSettings: () -> Unit = {},
     onOpenBookmarks: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     FrostedGlassSurface(
         shape = RoundedCornerShape(28.dp),
         style = FrostedGlassDefaults.readerChrome(isDark = colors.isDark),
@@ -2271,7 +2307,26 @@ private fun FrostedSilentAttachDeck(
                         attachState.stage == TranscriptionStage.TRANSCRIBING -> stringResource(R.string.import_status_transcribing)
                         else -> stringResource(R.string.import_status_saving)
                     }
+                    val etaText = remember(
+                        attachState.estimatedRemainingMs,
+                        attachState.estimatedFinishTimeMs,
+                        activeLocale
+                    ) {
+                        TranscriptionNotificationHelper.formatEstimatedFinishText(
+                            localizedContext = context,
+                            locale = activeLocale,
+                            estimatedRemainingMs = attachState.estimatedRemainingMs,
+                            estimatedFinishTimeMs = attachState.estimatedFinishTimeMs
+                        )
+                    }
+                    val progressFraction = TranscriptionEtaEstimator.computeProgressFraction(
+                        stage = attachState.stage,
+                        completedChunks = attachState.completedChunks,
+                        totalChunks = attachState.totalChunks,
+                        isRetranscribeMode = attachState.isRetranscribeMode
+                    )
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -2280,18 +2335,40 @@ private fun FrostedSilentAttachDeck(
                             strokeWidth = 2.5.dp,
                             modifier = Modifier.size(18.dp)
                         )
-                        Text(
-                            text = stageText,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.proseColor
-                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stageText,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.proseColor
+                            )
+                            if (!etaText.isNullOrBlank()) {
+                                Text(
+                                    text = etaText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.primaryAccent
+                                )
+                            }
+                        }
+                        if (attachState.stage != TranscriptionStage.SAVING) {
+                            TextButton(
+                                onClick = onCancelSync,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("silent_attach_cancel_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.import_cancel_transcription),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
                     }
-                    if (showChunkProgress) {
+                    if (progressFraction != null) {
                         LinearProgressIndicator(
-                            progress = {
-                                (attachState.completedChunks.toFloat() / attachState.totalChunks.toFloat())
-                                    .coerceIn(0.04f, 1f)
-                            },
+                            progress = { progressFraction },
                             color = colors.primaryAccent,
                             trackColor = colors.proseColor.copy(alpha = 0.14f),
                             modifier = Modifier.fillMaxWidth()
@@ -2303,6 +2380,11 @@ private fun FrostedSilentAttachDeck(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+                    Text(
+                        text = stringResource(R.string.import_background_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.spokenProseColor
+                    )
                 }
 
                 is AttachAudioState.Error -> {

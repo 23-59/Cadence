@@ -32,6 +32,9 @@ import com.example.network.GeminiConnectionTestState
 import com.example.network.GeminiTranscriptionClient
 import com.example.network.TranscriptionHints
 import com.example.network.TranscriptionStage
+import com.example.service.TranscriptionCoordinator
+import com.example.service.TranscriptionJobState
+import com.example.service.TranscriptionRequest
 import com.example.ui.theme.containsPersianOrArabic
 import com.example.util.UiText
 import com.example.util.resolveLocale
@@ -86,7 +89,10 @@ sealed interface AttachAudioState {
         val stage: TranscriptionStage,
         val mode: AudioSyncActionMode = AudioSyncActionMode.RESYNC_EXISTING_TEXT,
         val completedChunks: Int = 0,
-        val totalChunks: Int = 0
+        val totalChunks: Int = 0,
+        val isRetranscribeMode: Boolean = false,
+        val estimatedRemainingMs: Long? = null,
+        val estimatedFinishTimeMs: Long? = null
     ) : AttachAudioState
     data class Error(
         val message: UiText,
@@ -165,7 +171,8 @@ class ReaderViewModel(
     private val repository: CadenceRepository,
     private val preferences: UserPreferencesRepository,
     private val geminiClient: GeminiTranscriptionClient,
-    private val playbackController: GlobalPlaybackController
+    private val playbackController: GlobalPlaybackController,
+    private val transcriptionCoordinator: TranscriptionCoordinator
 ) : ViewModel() {
 
     private val _attachAudioState = MutableStateFlow<AttachAudioState>(AttachAudioState.Idle)
@@ -227,8 +234,46 @@ class ReaderViewModel(
         )
     }
 
-    private val readerMetaFlow = combine(
+    private val effectiveAttachAudioFlow = combine(
         _attachAudioState,
+        transcriptionCoordinator.jobState
+    ) { localState, jobState ->
+        when (jobState) {
+            is TranscriptionJobState.Running -> {
+                if (!jobState.isImportJob && jobState.targetBookId == bookId) {
+                    AttachAudioState.Running(
+                        stage = jobState.stage,
+                        mode = if (jobState.isRetranscribeMode) {
+                            AudioSyncActionMode.RETRANSCRIBE_AUDIO
+                        } else {
+                            AudioSyncActionMode.RESYNC_EXISTING_TEXT
+                        },
+                        completedChunks = jobState.completedChunks,
+                        totalChunks = jobState.totalChunks,
+                        isRetranscribeMode = jobState.isRetranscribeMode,
+                        estimatedRemainingMs = jobState.estimatedRemainingMs,
+                        estimatedFinishTimeMs = jobState.estimatedFinishTimeMs
+                    )
+                } else {
+                    localState
+                }
+            }
+            is TranscriptionJobState.Failed -> {
+                if (!jobState.isImportJob && jobState.targetBookId == bookId) {
+                    AttachAudioState.Error(
+                        message = jobState.message,
+                        isMissingApiKey = jobState.isMissingApiKey
+                    )
+                } else {
+                    localState
+                }
+            }
+            else -> localState
+        }
+    }
+
+    private val readerMetaFlow = combine(
+        effectiveAttachAudioFlow,
         _aiCompanionState,
         _wordPopover,
         _snackbar,
@@ -336,6 +381,24 @@ class ReaderViewModel(
                 }
             } finally {
                 _isPositionReady.value = true
+            }
+        }
+        viewModelScope.launch {
+            transcriptionCoordinator.jobState.collect { jobState ->
+                if (jobState is TranscriptionJobState.Completed &&
+                    !jobState.isImportJob &&
+                    jobState.bookId == bookId
+                ) {
+                    transcriptionCoordinator.consumeCompletionForBook(bookId)
+                    _textActiveWordIndex.value = null
+                    _snackbar.value = UiText.Res(
+                        if (jobState.isRetranscribeMode) {
+                            R.string.reader_snackbar_audio_retranscribed
+                        } else {
+                            R.string.reader_snackbar_voiceover_synced
+                        }
+                    )
+                }
             }
         }
     }
@@ -727,6 +790,15 @@ class ReaderViewModel(
         hints: TranscriptionHints = TranscriptionHints()
     ) {
         if (_attachAudioState.value is AttachAudioState.Running) return
+        val runningJob = transcriptionCoordinator.jobState.value as? TranscriptionJobState.Running
+        if (runningJob != null) {
+            if (!runningJob.isImportJob && runningJob.targetBookId == bookId) return
+            _attachAudioState.value = AttachAudioState.Error(
+                message = UiText.Res(R.string.import_error_transcription_already_running)
+            )
+            return
+        }
+
         viewModelScope.launch {
             val prefs = preferences.preferencesFlow.first()
             if (prefs.geminiApiKey.isBlank()) {
@@ -736,7 +808,13 @@ class ReaderViewModel(
                 )
                 return@launch
             }
-            _attachAudioState.value = AttachAudioState.Running(TranscriptionStage.PREPARING, mode)
+            transcriptionCoordinator.clearFailureForBook(bookId)
+            val isRetranscribe = mode == AudioSyncActionMode.RETRANSCRIBE_AUDIO
+            _attachAudioState.value = AttachAudioState.Running(
+                stage = TranscriptionStage.PREPARING,
+                mode = mode,
+                isRetranscribeMode = isRetranscribe
+            )
             var copiedTempFile: File? = null
             try {
                 val currentBook = repository.getBookById(bookId)
@@ -775,103 +853,39 @@ class ReaderViewModel(
                     null
                 }
 
-                val result = geminiClient.transcribeAndSyncAudio(
-                    audioFile = audioMeta.localFile,
+                val targetSourceType = if (isRetranscribe) {
+                    BookSourceType.AI_TRANSCRIBED
+                } else {
+                    BookSourceType.TEXT_AUDIO_SYNC
+                }
+                val request = TranscriptionRequest.ExistingBookSync(
+                    bookId = bookId,
+                    existingBookTitle = currentBook?.title.orEmpty(),
+                    audioFilePath = audioMeta.localFile.absolutePath,
+                    cleanupAudioPathOnFailure = copiedTempFile?.absolutePath,
+                    previousAudioPathToReplace = if (newAudioUri != null) existingAudioPath else null,
                     mimeType = audioMeta.mimeType,
-                    providedText = providedText,
                     durationMs = audioMeta.durationMs,
-                    apiKey = prefs.geminiApiKey,
-                    model = prefs.geminiModel,
-                    hints = hints,
-                    onStage = { stage ->
-                        val prev = _attachAudioState.value as? AttachAudioState.Running
-                        val keepChunks = stage == TranscriptionStage.TRANSCRIBING ||
-                            stage == TranscriptionStage.AUDITING
-                        _attachAudioState.value = AttachAudioState.Running(
-                            stage = stage,
-                            mode = mode,
-                            completedChunks = if (keepChunks) {
-                                prev?.completedChunks ?: 0
-                            } else 0,
-                            totalChunks = if (keepChunks) {
-                                prev?.totalChunks ?: 0
-                            } else 0
-                        )
-                    },
-                    onProgress = { completed, total ->
-                        _attachAudioState.value = AttachAudioState.Running(
-                            stage = TranscriptionStage.TRANSCRIBING,
-                            mode = mode,
-                            completedChunks = completed,
-                            totalChunks = total
-                        )
-                    },
-                    cacheDir = appContext.cacheDir
+                    providedText = providedText,
+                    targetSourceType = targetSourceType,
+                    hints = hints
                 )
-
-                result.fold(
-                    onSuccess = { transcription ->
-                        _attachAudioState.value = AttachAudioState.Running(TranscriptionStage.SAVING, mode)
-                        val targetSourceType = if (mode == AudioSyncActionMode.RETRANSCRIBE_AUDIO) {
-                            BookSourceType.AI_TRANSCRIBED
-                        } else {
-                            BookSourceType.TEXT_AUDIO_SYNC
-                        }
-                        repository.attachAudioToExistingBook(
-                            bookId = bookId,
-                            audioFilePath = audioMeta.localFile.absolutePath,
-                            durationMs = transcription.computedDurationMs,
-                            words = transcription.words,
-                            language = prefs.appLanguage,
-                            sourceType = targetSourceType
-                        )
-                        if (newAudioUri != null &&
-                            !existingAudioPath.isNullOrBlank() &&
-                            existingAudioPath != audioMeta.localFile.absolutePath &&
-                            existingAudioPath.startsWith(appContext.filesDir.absolutePath)
-                        ) {
-                            runCatching { File(existingAudioPath).delete() }
-                        }
-                        copiedTempFile = null
-                        _textActiveWordIndex.value = null
-                        val refreshedBook = repository.getBookById(bookId)
-                        val refreshedWords = repository.getWordsForBook(bookId)
-                        if (refreshedBook != null) {
-                            playbackController.reloadWithAttachedAudio(
-                                book = refreshedBook,
-                                words = refreshedWords,
-                                playbackSpeed = prefs.playbackSpeed
-                            )
-                        }
-                        _attachAudioState.value = AttachAudioState.Idle
-                        _snackbar.value = UiText.Res(
-                            if (mode == AudioSyncActionMode.RETRANSCRIBE_AUDIO) {
-                                R.string.reader_snackbar_audio_retranscribed
-                            } else {
-                                R.string.reader_snackbar_voiceover_synced
-                            }
-                        )
-                    },
-                    onFailure = { err ->
-                        copiedTempFile?.let { runCatching { it.delete() } }
-                        _attachAudioState.value = AttachAudioState.Error(
-                            message = err.toUiText(R.string.reader_error_attach_audio_failed),
-                            isMissingApiKey = err is GeminiApiKeyMissingException
-                        )
-                    }
-                )
-            } catch (e: TimeoutCancellationException) {
-                copiedTempFile?.let { runCatching { it.delete() } }
-                Log.e(TAG, "Audio alignment/transcription timed out", e)
-                _attachAudioState.value = AttachAudioState.Error(
-                    message = UiText.Res(R.string.reader_error_attach_audio_timeout)
-                )
+                val started = transcriptionCoordinator.submitAndStartService(appContext, request)
+                if (!started) {
+                    copiedTempFile?.let { runCatching { it.delete() } }
+                    _attachAudioState.value = AttachAudioState.Error(
+                        message = UiText.Res(R.string.import_error_transcription_already_running)
+                    )
+                } else {
+                    copiedTempFile = null
+                    _attachAudioState.value = AttachAudioState.Idle
+                }
             } catch (e: CancellationException) {
                 copiedTempFile?.let { runCatching { it.delete() } }
                 throw e
             } catch (e: Exception) {
                 copiedTempFile?.let { runCatching { it.delete() } }
-                Log.e(TAG, "Audio alignment/transcription failed", e)
+                Log.e(TAG, "Failed to start background audio alignment/transcription", e)
                 _attachAudioState.value = AttachAudioState.Error(
                     message = e.toUiText(R.string.reader_error_attach_audio_generic)
                 )
@@ -879,8 +893,13 @@ class ReaderViewModel(
         }
     }
 
+    fun cancelActiveAudioSync() {
+        transcriptionCoordinator.requestCancel(appContext)
+    }
+
     fun dismissAttachAudioError() {
         _attachAudioState.value = AttachAudioState.Idle
+        transcriptionCoordinator.clearFailureForBook(bookId)
     }
 
     fun runAiCompanionAction(action: AiCompanionAction, customQuestion: String = "") {
@@ -1019,6 +1038,12 @@ class ReaderViewModel(
     fun setGeminiApiKey(apiKey: String) {
         viewModelScope.launch {
             preferences.setGeminiApiKey(apiKey)
+            if (apiKey.isNotBlank()) {
+                val jobFailed = transcriptionCoordinator.jobState.value as? TranscriptionJobState.Failed
+                if (jobFailed != null && !jobFailed.isImportJob && jobFailed.targetBookId == bookId && jobFailed.isMissingApiKey) {
+                    transcriptionCoordinator.clearFailureForBook(bookId)
+                }
+            }
         }
     }
 

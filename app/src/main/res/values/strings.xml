@@ -578,4 +578,29 @@
     <string name="popover_edit_stop_clip">Stop Clip</string>
     <string name="popover_edit_save">Save</string>
     <string name="reader_snackbar_words_updated">Transcript updated and synced!</string>
+
+    <!-- Background Transcription Service & Notifications -->
+    <string name="notification_channel_progress_name">Background Transcription</string>
+    <string name="notification_channel_progress_desc">Ongoing progress while audio is being transcribed and synced in the background.</string>
+    <string name="notification_channel_complete_name">Completed Transcriptions</string>
+    <string name="notification_channel_complete_desc">Alerts when your book transcription finishes and is ready to read along with voiceover.</string>
+    <string name="notification_transcription_default_title">Audio Transcription</string>
+    <string name="notification_sync_default_title">Voiceover Sync</string>
+    <string name="notification_transcription_starting">Preparing background transcription…</string>
+    <string name="notification_transcription_cancel">Cancel</string>
+    <string name="notification_transcription_ready_title">Ready to Read Along</string>
+    <string name="notification_transcription_ready_body">“%1$s” (%2$s words) finished transcribing and is ready to read along with the voiceover.</string>
+    <string name="notification_sync_ready_title">Voiceover Sync Ready</string>
+    <string name="notification_sync_ready_body">“%1$s” (%2$s words) is synced and ready to read along with the voiceover.</string>
+    <string name="notification_transcription_failed_title">Transcription Failed</string>
+    <string name="import_background_hint">Runs in the background — you can leave or close the app and we’ll notify you when it’s ready.</string>
+    <string name="import_cancel_transcription">Cancel</string>
+    <string name="library_active_transcription_title">Background Transcription Active</string>
+    <string name="import_error_transcription_already_running">Another transcription task is already running in the background.</string>
+    <string name="import_error_transcription_cancelled">Transcription was cancelled.</string>
+    <string name="notification_progress_eta_finish">Est. finish %1$s</string>
+    <string name="notification_progress_eta_finish_with_left">Est. finish %1$s • %2$s left</string>
+    <string name="notification_eta_under_minute">&lt;1m</string>
+    <string name="notification_eta_minutes">%1$sm</string>
+    <string name="notification_eta_hours_minutes">%1$sh %2$sm</string>
 </resources>

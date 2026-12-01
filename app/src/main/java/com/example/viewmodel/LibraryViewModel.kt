@@ -13,8 +13,11 @@ import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.CadenceRepository
 import com.example.R
+import android.content.Context
 import com.example.network.GeminiConnectionTestState
 import com.example.network.GeminiTranscriptionClient
+import com.example.service.TranscriptionCoordinator
+import com.example.service.TranscriptionJobState
 import com.example.util.UiText
 import com.example.util.toUiText
 import kotlinx.coroutines.Job
@@ -46,14 +49,16 @@ data class LibraryUiState(
     val insightsAvailability: InsightsAvailabilityState = InsightsAvailabilityState(),
     val insightsSummary: ReadingInsightsSummary = ReadingInsightsSummary(),
     val weeklyActivity: List<DailyReadingStat> = emptyList(),
-    val geminiConnectionTestState: GeminiConnectionTestState = GeminiConnectionTestState.Idle
+    val geminiConnectionTestState: GeminiConnectionTestState = GeminiConnectionTestState.Idle,
+    val activeTranscriptionJob: TranscriptionJobState = TranscriptionJobState.Idle
 )
 
 class LibraryViewModel(
     private val repository: CadenceRepository,
     private val preferencesRepository: UserPreferencesRepository,
     private val geminiClient: GeminiTranscriptionClient,
-    private val playbackController: GlobalPlaybackController
+    private val playbackController: GlobalPlaybackController,
+    private val transcriptionCoordinator: TranscriptionCoordinator
 ) : ViewModel() {
 
     private val _selectedFilter = MutableStateFlow(LibraryFilter.ALL)
@@ -71,16 +76,18 @@ class LibraryViewModel(
         val prefs: UserPreferences,
         val filter: LibraryFilter,
         val nowMs: Long,
-        val connectionTestState: GeminiConnectionTestState
+        val connectionTestState: GeminiConnectionTestState,
+        val activeJob: TranscriptionJobState
     )
 
     private val metaFlow = combine(
         preferencesRepository.preferencesFlow,
         _selectedFilter,
         clockTickFlow,
-        _geminiConnectionTestState
-    ) { prefs, filter, nowMs, testState ->
-        LibraryMeta(prefs, filter, nowMs, testState)
+        _geminiConnectionTestState,
+        transcriptionCoordinator.jobState
+    ) { prefs, filter, nowMs, testState, activeJob ->
+        LibraryMeta(prefs, filter, nowMs, testState, activeJob)
     }
 
     val uiState: StateFlow<LibraryUiState> = combine(
@@ -88,7 +95,7 @@ class LibraryViewModel(
         repository.allSavedPassages,
         repository.allReadingSessions,
         metaFlow
-    ) { books, saved, sessions, (prefs, filter, nowMs, testState) ->
+    ) { books, saved, sessions, (prefs, filter, nowMs, testState, activeJob) ->
         val userBooks = books.filter { it.sourceType != BookSourceType.STARTER }
         val recentBooks = userBooks
             .filter { it.lastReadAt > 0L || it.lastWordIndex > 0 || it.lastPositionMs > 0L }
@@ -120,7 +127,8 @@ class LibraryViewModel(
             ),
             insightsSummary = computeReadingInsightsSummary(sessions, books),
             weeklyActivity = buildLast7DaysStats(sessions),
-            geminiConnectionTestState = testState
+            geminiConnectionTestState = testState,
+            activeTranscriptionJob = activeJob
         )
     }.stateIn(
         scope = viewModelScope,
@@ -179,6 +187,10 @@ class LibraryViewModel(
             playbackController.onBookDeleted(book.id)
             repository.deleteBook(book)
         }
+    }
+
+    fun cancelActiveTranscription(context: Context) {
+        transcriptionCoordinator.requestCancel(context)
     }
 
     fun setGeminiApiKey(apiKey: String) {

@@ -233,6 +233,14 @@ class CadenceRepository(
         }
     }
 
+    suspend fun updateBookSyncOffset(bookId: Long, syncOffsetMs: Long) {
+        if (bookId in deletedBookIds) return
+        withContext(Dispatchers.IO) {
+            if (bookId in deletedBookIds) return@withContext
+            dao.updateBookSyncOffset(bookId = bookId, syncOffsetMs = syncOffsetMs)
+        }
+    }
+
     suspend fun deleteBook(book: BookEntity) = withContext(Dispatchers.IO) {
         deletedBookIds.add(book.id)
         dao.deleteBookById(book.id)

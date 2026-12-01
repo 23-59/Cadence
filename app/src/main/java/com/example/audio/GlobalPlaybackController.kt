@@ -324,7 +324,8 @@ class GlobalPlaybackController(
             durationMs = book.durationMs,
             initialWordIndex = startIdx,
             initialPositionMs = startPos,
-            playbackSpeed = playbackSpeed
+            playbackSpeed = playbackSpeed,
+            initialSyncOffsetMs = book.syncOffsetMs
         )
     }
 
@@ -445,7 +446,8 @@ class GlobalPlaybackController(
                 durationMs = book.durationMs,
                 initialWordIndex = currentWord,
                 initialPositionMs = startPos,
-                playbackSpeed = playbackSpeed
+                playbackSpeed = playbackSpeed,
+                initialSyncOffsetMs = book.syncOffsetMs
             )
             if (wasPlaying) {
                 engine.play()
@@ -473,7 +475,8 @@ class GlobalPlaybackController(
             durationMs = book.durationMs,
             initialWordIndex = 0,
             initialPositionMs = 0L,
-            playbackSpeed = playbackSpeed
+            playbackSpeed = playbackSpeed,
+            initialSyncOffsetMs = book.syncOffsetMs
         )
     }
 
@@ -667,6 +670,24 @@ class GlobalPlaybackController(
             prefs = latestPrefs.copy(playbackSpeed = clamped),
             restartIfPlaying = _isSpeechMode.value
         )
+    }
+
+    fun setSyncOffsetMs(offsetMs: Long) {
+        if (_isSpeechMode.value) return
+        val book = _activeBook.value ?: return
+        if (!book.hasAudio || book.id in deletedBookIds) return
+        val clamped = engine.setSyncOffsetMs(offsetMs)
+        _activeBook.value = book.copy(syncOffsetMs = clamped)
+        controllerScope.launch {
+            if (book.id !in deletedBookIds) {
+                repository.updateBookSyncOffset(book.id, clamped)
+            }
+        }
+    }
+
+    fun adjustSyncOffsetMs(deltaMs: Long) {
+        val currentOffset = engine.state.value.syncOffsetMs
+        setSyncOffsetMs(currentOffset + deltaMs)
     }
 
     fun setSleepTimer(option: SleepTimerOption) {

@@ -70,7 +70,8 @@ interface CadenceDao {
             durationMs = :durationMs,
             wordCount = :wordCount,
             lastPositionMs = 0,
-            lastWordIndex = 0
+            lastWordIndex = 0,
+            syncOffsetMs = 0
         WHERE id = :bookId
         """
     )
@@ -82,6 +83,9 @@ interface CadenceDao {
         durationMs: Long,
         wordCount: Int
     )
+
+    @Query("UPDATE books SET syncOffsetMs = :syncOffsetMs WHERE id = :bookId")
+    suspend fun updateBookSyncOffset(bookId: Long, syncOffsetMs: Long)
 
     @Query("DELETE FROM synced_words WHERE bookId = :bookId")
     suspend fun deleteWordsForBook(bookId: Long)

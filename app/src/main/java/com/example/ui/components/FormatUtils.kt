@@ -118,3 +118,21 @@ fun estimateReadingDurationMs(
     val baseMinutes = wordCount.toDouble() / (200.0 * safeSpeed)
     return (baseMinutes * 60_000.0).roundToLong().coerceAtLeast(1_000L)
 }
+
+fun formatSyncOffsetSeconds(offsetMs: Long, locale: Locale = Locale.US): String {
+    val roundedTenths = (offsetMs / 100.0).roundToLong()
+    val absSeconds = kotlin.math.abs(roundedTenths) / 10.0
+    val nf = NumberFormat.getNumberInstance(locale).apply {
+        isGroupingUsed = false
+        minimumFractionDigits = 1
+        maximumFractionDigits = 1
+    }
+    val sign = when {
+        roundedTenths > 0L -> "+"
+        roundedTenths < 0L -> "-"
+        else -> ""
+    }
+    val unit = if (locale.language.equals("fa", ignoreCase = true)) " ث" else "s"
+    return "$sign${nf.format(absSeconds)}$unit"
+}
+

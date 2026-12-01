@@ -142,7 +142,7 @@ class GeminiTranscriptionClient {
         private const val FILES_UPLOAD_URL = "https://generativelanguage.googleapis.com/upload/v1beta/files"
         private const val FILES_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         private const val MAX_INLINE_BYTES = 19L * 1024L * 1024L
-        private const val SINGLE_CHUNK_FAST_PATH_MS = 120_000L
+        private const val SINGLE_CHUNK_FAST_PATH_MS = 32_000L
         private const val CHUNK_REQUEST_TIMEOUT_MS = 180_000L
         private const val FILES_API_REQUEST_TIMEOUT_MS = 300_000L
         private const val PDF_REQUEST_TIMEOUT_MS = 120_000L
@@ -621,7 +621,7 @@ class GeminiTranscriptionClient {
                 schema = buildAlignmentSchemaJson(),
                 temperature = 0.0,
                 model = model,
-                highAccuracyThinking = false
+                highAccuracyThinking = true
             )
             onStage(TranscriptionStage.UPLOADING)
             onStage(TranscriptionStage.TRANSCRIBING)
@@ -844,11 +844,11 @@ class GeminiTranscriptionClient {
         val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
 
         suspend fun splitAndRecurse(): List<ChunkTranscriptSegment>? {
-            if (splitDepth >= 2 || chunk.durationMs < 22_000L) return null
+            if (splitDepth >= 2 || chunk.durationMs < 14_000L) return null
             val halves = AudioChunker.splitWavChunkInHalf(
                 chunk = chunk,
                 outputDir = tempDir,
-                overlapMs = 2_500L
+                overlapMs = 2_000L
             )
             if (halves.isNullOrEmpty()) return null
             Log.w(TAG, "Splitting chunk at ${chunk.startMs}ms into ${halves.size} halves (depth=$splitDepth)")
@@ -960,11 +960,16 @@ class GeminiTranscriptionClient {
                 chunkDurationMs = chunk.durationMs,
                 allowEmpty = isMultiChunk
             )
+            val calibratedWords = AcousticTimestampCalibrator.calibrateChunkWords(
+                words = parsed.words,
+                chunkDurationMs = chunk.durationMs,
+                profile = chunk.speechProfile
+            )
             val resolvedTitle = parsed.suggestedTitle.ifBlank { draftParsed.suggestedTitle }
             listOf(
                 ChunkTranscriptSegment(
                     suggestedTitle = resolvedTitle,
-                    words = parsed.words,
+                    words = calibratedWords,
                     chunkStartMs = chunk.startMs,
                     chunkDurationMs = chunk.durationMs,
                     overlapLeadingMs = chunk.overlapLeadingMs
@@ -993,6 +998,7 @@ class GeminiTranscriptionClient {
         val timingsByIndex = mutableMapOf<Int, Pair<Long, Long>>()
         var suggestedTitle = ""
         var wordCursor = 0
+        var rollingWps = 2.4
 
         for (index in chunks.indices) {
             coroutineContext.ensureActive()
@@ -1001,19 +1007,21 @@ class GeminiTranscriptionClient {
                 break
             }
             val chunk = chunks[index]
-            val remainingDuration = (totalDurationMs - chunk.startMs).coerceAtLeast(chunk.durationMs).coerceAtLeast(1L)
             val remainingWords = exactWords.size - wordCursor
-            val expectedWords = ((chunk.durationMs.toDouble() / remainingDuration.toDouble()) * remainingWords)
+            val expectedWords = ((chunk.durationMs / 1000.0) * rollingWps)
                 .roundToInt()
-                .coerceAtLeast(45)
-            val windowCount = if (index == chunks.lastIndex) {
-                remainingWords.coerceAtMost(950)
-            } else {
-                maxOf((expectedWords * 2.4).roundToInt(), 420)
-                    .coerceAtMost(900)
-                    .coerceAtMost(remainingWords)
+                .coerceAtLeast(18)
+            val leadContextCount = if (index > 0 && wordCursor > 0) minOf(10, wordCursor) else 0
+            val sliceStart = wordCursor - leadContextCount
+            val forwardWindow = when {
+                index == chunks.lastIndex -> remainingWords.coerceAtMost(720)
+                index == 0 -> (expectedWords * 3.0).roundToInt().coerceIn(180, 520).coerceAtMost(remainingWords)
+                else -> (expectedWords * 2.2).roundToInt().coerceIn(120, 380).coerceAtMost(remainingWords)
             }
-            val candidateSlice = exactWords.subList(wordCursor, wordCursor + windowCount)
+            val candidateSlice = exactWords.subList(
+                sliceStart,
+                (wordCursor + forwardWindow).coerceAtMost(exactWords.size)
+            )
 
             val chunkResult = alignSingleChunkWithAdaptiveSplit(
                 chunk = chunk,
@@ -1027,15 +1035,57 @@ class GeminiTranscriptionClient {
             if (suggestedTitle.isBlank() && chunkResult.suggestedTitle.isNotBlank()) {
                 suggestedTitle = chunkResult.suggestedTitle
             }
-            if (chunkResult.timings.isNotEmpty()) {
+
+            val filteredTimings = filterOutlierAlignmentJumps(chunkResult.timings)
+            val forwardMatchedCount = filteredTimings.keys.count { it >= wordCursor }
+            val hasSpeech = chunk.speechProfile?.voicedIntervals?.isNotEmpty() != false
+            val needsSequenceFallback = hasSpeech &&
+                candidateSlice.isNotEmpty() &&
+                forwardMatchedCount < maxOf(5, (expectedWords * 0.42).roundToInt())
+
+            val resolvedChunkTimings = if (needsSequenceFallback) {
+                Log.w(
+                    TAG,
+                    "Low alignment coverage ($forwardMatchedCount/$expectedWords) on chunk $index; running verbatim sequence alignment fallback"
+                )
+                runCatching {
+                    transcribeAndSequenceAlignFallback(
+                        chunk = chunk,
+                        candidateSlice = candidateSlice,
+                        apiKey = apiKey,
+                        model = model
+                    )
+                }.getOrElse { emptyMap() }
+                    .let { fallbackMap ->
+                        if (fallbackMap.count { it.key >= wordCursor } > forwardMatchedCount) {
+                            fallbackMap
+                        } else {
+                            filteredTimings
+                        }
+                    }
+            } else {
+                filteredTimings
+            }
+
+            if (resolvedChunkTimings.isNotEmpty()) {
                 var maxMatched = wordCursor - 1
-                chunkResult.timings.forEach { (idx, span) ->
-                    if (idx in exactWords.indices && idx !in timingsByIndex) {
-                        timingsByIndex[idx] = span
-                        if (idx > maxMatched) maxMatched = idx
+                var chunkMatchedForward = 0
+                resolvedChunkTimings.forEach { (idx, span) ->
+                    if (idx in exactWords.indices && (idx >= wordCursor || idx !in timingsByIndex)) {
+                        if (idx >= wordCursor || idx !in timingsByIndex) {
+                            timingsByIndex[idx] = span
+                        }
+                        if (idx >= wordCursor) {
+                            chunkMatchedForward++
+                            if (idx > maxMatched) maxMatched = idx
+                        }
                     }
                 }
                 if (maxMatched >= wordCursor) {
+                    val elapsedWords = (maxMatched - wordCursor + 1).coerceAtLeast(chunkMatchedForward)
+                    val nonOverlapSec = ((chunk.durationMs - chunk.overlapLeadingMs).coerceAtLeast(5_000L)) / 1000.0
+                    val chunkWps = (elapsedWords.toDouble() / nonOverlapSec).coerceIn(1.2, 4.5)
+                    rollingWps = (rollingWps * 0.6) + (chunkWps * 0.4)
                     wordCursor = (maxMatched + 1).coerceAtMost(exactWords.size)
                 }
             }
@@ -1047,6 +1097,77 @@ class GeminiTranscriptionClient {
             timingsByIndex = timingsByIndex,
             exactWords = exactWords,
             durationMs = totalDurationMs
+        )
+    }
+
+    private fun filterOutlierAlignmentJumps(
+        timings: Map<Int, Pair<Long, Long>>
+    ): Map<Int, Pair<Long, Long>> {
+        if (timings.size < 4) return timings
+        val sortedKeys = timings.keys.sorted()
+        val kept = linkedMapOf<Int, Pair<Long, Long>>()
+        var lastKeptKey = -1
+        for (i in sortedKeys.indices) {
+            val key = sortedKeys[i]
+            val gapFromPrev = if (lastKeptKey >= 0) key - lastKeptKey else 0
+            if (gapFromPrev > 24 && i > sortedKeys.size / 2) {
+                val neighborCount = sortedKeys.count { it in key..(key + 10) }
+                if (neighborCount < 3) {
+                    continue
+                }
+            }
+            kept[key] = timings.getValue(key)
+            lastKeptKey = key
+        }
+        return kept
+    }
+
+    private suspend fun transcribeAndSequenceAlignFallback(
+        chunk: AudioChunk,
+        candidateSlice: List<SyncedWordEntity>,
+        apiKey: String,
+        model: GeminiModelOption
+    ): Map<Int, Pair<Long, Long>> {
+        coroutineContext.ensureActive()
+        val audioBytes = chunk.file.readBytes()
+        val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
+        val prompt = buildAudioAuditPrompt(
+            durationMs = chunk.durationMs,
+            draftTranscript = "",
+            previousContext = null,
+            isChunk = true,
+            hints = TranscriptionHints()
+        )
+        val bodyJson = buildInlineMediaRequestJson(
+            mimeType = chunk.mimeType,
+            base64Data = base64Audio,
+            prompt = prompt,
+            schema = buildTranscriptionSchemaJson(),
+            temperature = 0.0,
+            model = model,
+            highAccuracyThinking = true
+        )
+        val payload = executeGenerateContentWithRetry(
+            model = model,
+            apiKey = apiKey,
+            bodyJson = bodyJson,
+            timeoutMs = CHUNK_REQUEST_TIMEOUT_MS
+        )
+        val parsed = parseChunkTranscriptionJson(
+            rawJson = stripJsonFence(payload.text),
+            chunkDurationMs = chunk.durationMs,
+            allowEmpty = true
+        )
+        if (parsed.words.isEmpty()) return emptyMap()
+        val calibratedSpoken = AcousticTimestampCalibrator.calibrateChunkWords(
+            words = parsed.words,
+            chunkDurationMs = chunk.durationMs,
+            profile = chunk.speechProfile
+        )
+        return WordSequenceAligner.alignTranscriptToTargetWords(
+            spokenWords = calibratedSpoken,
+            targetWords = candidateSlice,
+            chunkStartMs = chunk.startMs
         )
     }
 
@@ -1078,7 +1199,8 @@ class GeminiTranscriptionClient {
             prompt = prompt,
             schema = buildAlignmentSchemaJson(),
             temperature = 0.0,
-            model = model
+            model = model,
+            highAccuracyThinking = true
         )
 
         val payload = executeGenerateContentWithRetry(
@@ -1088,8 +1210,8 @@ class GeminiTranscriptionClient {
             timeoutMs = CHUNK_REQUEST_TIMEOUT_MS
         )
 
-        if (payload.finishReason == "MAX_TOKENS" && splitDepth < 2 && chunk.durationMs >= 22_000L) {
-            val halves = AudioChunker.splitWavChunkInHalf(chunk, tempDir)
+        if (payload.finishReason == "MAX_TOKENS" && splitDepth < 2 && chunk.durationMs >= 14_000L) {
+            val halves = AudioChunker.splitWavChunkInHalf(chunk, tempDir, overlapMs = 2_000L)
             if (!halves.isNullOrEmpty()) {
                 return try {
                     val combined = mutableMapOf<Int, Pair<Long, Long>>()
@@ -1097,7 +1219,8 @@ class GeminiTranscriptionClient {
                     var cursorPos = 0
                     halves.forEachIndexed { hIdx, half ->
                         if (cursorPos >= candidateSlice.size) return@forEachIndexed
-                        val subSlice = candidateSlice.subList(cursorPos, candidateSlice.size)
+                        val subStart = (cursorPos - if (hIdx > 0) 6 else 0).coerceAtLeast(0)
+                        val subSlice = candidateSlice.subList(subStart, candidateSlice.size)
                         val res = alignSingleChunkWithAdaptiveSplit(
                             chunk = half,
                             tempDir = tempDir,
@@ -1110,7 +1233,9 @@ class GeminiTranscriptionClient {
                         if (title.isBlank()) title = res.suggestedTitle
                         var maxIdx = -1
                         res.timings.forEach { (idx, span) ->
-                            combined[idx] = span
+                            if (idx !in combined || idx >= (candidateSlice.getOrNull(cursorPos)?.wordIndex ?: 0)) {
+                                combined[idx] = span
+                            }
                             if (idx > maxIdx) maxIdx = idx
                         }
                         if (maxIdx >= 0) {
@@ -1131,32 +1256,43 @@ class GeminiTranscriptionClient {
         val suggestedTitle = parsed.optString("suggestedTitle", "").trim()
         val alignmentsArr = parsed.optJSONArray("alignments") ?: JSONArray()
         val validIndices = candidateSlice.map { it.wordIndex }.toHashSet()
-        val timings = mutableMapOf<Int, Pair<Long, Long>>()
+        val localTimings = linkedMapOf<Int, Pair<Long, Long>>()
 
         var rawMaxEnd = 0L
         val rawEntries = ArrayList<Triple<Int, Long, Long>>(alignmentsArr.length())
         for (i in 0 until alignmentsArr.length()) {
             val item = alignmentsArr.optJSONObject(i) ?: continue
             val idx = item.optInt("index", -1)
-            if (idx !in validIndices || timings.containsKey(idx)) continue
+            if (idx !in validIndices || localTimings.containsKey(idx)) continue
             val start = item.optLong("startMs", -1L)
             if (start < 0L) continue
             val end = item.optLong("endMs", start + 180L).coerceAtLeast(start + 25L)
             if (end > rawMaxEnd) rawMaxEnd = end
             rawEntries.add(Triple(idx, start, end))
+            localTimings[idx] = start to end
         }
 
-        val scale = if (chunk.durationMs > 0L && rawMaxEnd > chunk.durationMs * 1.15) {
+        val scale = if (chunk.durationMs > 0L && rawMaxEnd > chunk.durationMs) {
             chunk.durationMs.toDouble() / rawMaxEnd.toDouble()
         } else {
             1.0
         }
+        val preCalibratedLocal = linkedMapOf<Int, Pair<Long, Long>>()
         rawEntries.forEach { (idx, s, e) ->
             val scaledStart = (s * scale).roundToLong().coerceIn(0L, chunk.durationMs)
-            val scaledEnd = (e * scale).roundToLong().coerceIn(scaledStart + 25L, chunk.durationMs + 250L)
-            timings[idx] = (chunk.startMs + scaledStart) to (chunk.startMs + scaledEnd)
+            val scaledEnd = (e * scale).roundToLong().coerceIn(scaledStart + 25L, chunk.durationMs + 150L)
+            preCalibratedLocal[idx] = scaledStart to scaledEnd
         }
-        return ChunkAlignmentOutput(suggestedTitle = suggestedTitle, timings = timings)
+        val calibratedLocal = AcousticTimestampCalibrator.calibrateSparseTimings(
+            timings = preCalibratedLocal,
+            chunkDurationMs = chunk.durationMs,
+            profile = chunk.speechProfile
+        )
+        val absTimings = linkedMapOf<Int, Pair<Long, Long>>()
+        calibratedLocal.forEach { (idx, span) ->
+            absTimings[idx] = (chunk.startMs + span.first) to (chunk.startMs + span.second)
+        }
+        return ChunkAlignmentOutput(suggestedTitle = suggestedTitle, timings = absTimings)
     }
 
     suspend fun extractTextFromPdf(
@@ -2276,7 +2412,7 @@ class GeminiTranscriptionClient {
             fun fillSpan(fromIdx: Int, toIdx: Int, spanStartMs: Long, spanEndMs: Long) {
                 if (fromIdx > toIdx) return
                 val count = toIdx - fromIdx + 1
-                val safeEnd = maxOf(spanEndMs, spanStartMs + count * 40L)
+                val safeEnd = maxOf(spanEndMs, spanStartMs + count.toLong())
                 val spanDuration = (safeEnd - spanStartMs).toDouble()
                 val totalWeight = (fromIdx..toIdx)
                     .sumOf { exactWords[it].text.length.coerceAtLeast(2) }
@@ -2287,7 +2423,7 @@ class GeminiTranscriptionClient {
                     val weight = exactWords[i].text.length.coerceAtLeast(2) / totalWeight
                     val s = cursor.roundToLong()
                     cursor += weight * spanDuration
-                    val e = cursor.roundToLong().coerceAtLeast(s + 25L)
+                    val e = cursor.roundToLong().coerceAtLeast(s + 1L)
                     result.add(
                         exactWords[i].copy(
                             wordIndex = i,
@@ -2302,21 +2438,24 @@ class GeminiTranscriptionClient {
             var prevAnchorEnd = 0L
             for (anchorIdx in anchorIndices) {
                 val (anchorStart, anchorEnd) = validTimings.getValue(anchorIdx)
+                val minStartAfterPrev = if (result.isEmpty()) 0L else result.last().startMs + 1L
+                val resolvedStart = maxOf(anchorStart, minStartAfterPrev)
                 if (cursorIdx < anchorIdx) {
-                    val safeSpanStart = prevAnchorEnd
-                    val safeSpanEnd = maxOf(anchorStart, safeSpanStart + (anchorIdx - cursorIdx) * 40L)
+                    val gapCount = (anchorIdx - cursorIdx).toLong()
+                    val safeSpanStart = prevAnchorEnd.coerceAtMost((resolvedStart - gapCount).coerceAtLeast(0L))
+                    val safeSpanEnd = maxOf(safeSpanStart + gapCount, resolvedStart)
                     fillSpan(cursorIdx, anchorIdx - 1, safeSpanStart, safeSpanEnd)
                 }
-                val resolvedStart = maxOf(anchorStart, if (result.isEmpty()) 0L else result.last().startMs + 1L)
-                val resolvedEnd = maxOf(anchorEnd, resolvedStart + 25L)
+                val finalStart = maxOf(resolvedStart, if (result.isEmpty()) 0L else result.last().startMs + 1L)
+                val finalEnd = maxOf(anchorEnd, finalStart + 25L)
                 result.add(
                     exactWords[anchorIdx].copy(
                         wordIndex = anchorIdx,
-                        startMs = resolvedStart,
-                        endMs = resolvedEnd
+                        startMs = finalStart,
+                        endMs = finalEnd
                     )
                 )
-                prevAnchorEnd = resolvedEnd
+                prevAnchorEnd = finalEnd
                 cursorIdx = anchorIdx + 1
             }
 
@@ -2343,7 +2482,7 @@ class GeminiTranscriptionClient {
     ): List<SyncedWordEntity> {
         if (words.isEmpty()) return emptyList()
         val maxEnd = words.maxOf { it.endMs }
-        val scale = if (audioDurationMs > 0L && maxEnd > audioDurationMs * 1.15) {
+        val scale = if (audioDurationMs > 0L && maxEnd > audioDurationMs) {
             audioDurationMs.toDouble() / maxEnd.toDouble()
         } else {
             1.0

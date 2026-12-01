@@ -9,6 +9,7 @@ import com.example.ui.components.formatLineSpacing
 import com.example.ui.components.formatLocalizedNumber
 import com.example.ui.components.formatPlaybackSpeed
 import com.example.ui.components.formatSecondsCountdown
+import com.example.ui.components.formatSyncOffsetSeconds
 import com.example.ui.components.formatWordCount
 import com.example.util.resolveLocale
 import org.junit.Assert.assertEquals
@@ -48,6 +49,13 @@ class LocalizationAndFormatTest {
 
         assertEquals("1,250", formatWordCount(1250, Locale.US))
         assertTrue(formatLocalizedNumber(42, faLocale).contains("۴۲"))
+
+        assertEquals("0.0s", formatSyncOffsetSeconds(0L, Locale.US))
+        assertEquals("+0.5s", formatSyncOffsetSeconds(500L, Locale.US))
+        assertEquals("-1.2s", formatSyncOffsetSeconds(-1200L, Locale.US))
+        val faOffset = formatSyncOffsetSeconds(500L, faLocale)
+        assertTrue(faOffset.contains("+"))
+        assertTrue(faOffset.contains("۰"))
     }
 
     @Test
@@ -236,6 +244,30 @@ class LocalizationAndFormatTest {
             "notification_eta_hours_minutes"
         )
         backgroundTranscriptionKeys.forEach { key ->
+            val value = faEntries[key].orEmpty()
+            assertTrue("Expected Persian characters in '$key': $value", persianRegex.containsMatchIn(value))
+        }
+
+        val syncOffsetKeys = listOf(
+            "sync_offset_button_label",
+            "sync_offset_button_value",
+            "sync_offset_button_cd",
+            "sync_offset_bar_title",
+            "sync_offset_behind_hint",
+            "sync_offset_ahead_hint",
+            "sync_offset_synced_hint",
+            "sync_offset_reset",
+            "sync_offset_step_minus_half",
+            "sync_offset_step_minus_tenth",
+            "sync_offset_step_plus_tenth",
+            "sync_offset_step_plus_half",
+            "sync_offset_decrease_cd",
+            "sync_offset_increase_cd",
+            "sync_offset_slider_cd",
+            "audio_sync_offset_card_title",
+            "audio_sync_offset_card_desc"
+        )
+        syncOffsetKeys.forEach { key ->
             val value = faEntries[key].orEmpty()
             assertTrue("Expected Persian characters in '$key': $value", persianRegex.containsMatchIn(value))
         }

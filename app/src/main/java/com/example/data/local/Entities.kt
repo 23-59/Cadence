@@ -30,6 +30,7 @@ data class BookEntity(
     val lastWordIndex: Int = 0,
     val lastReadAt: Long = 0L,
     val wordCount: Int = 0,
+    val syncOffsetMs: Long = 0L,
     val createdAt: Long = System.currentTimeMillis()
 ) {
     val hasAudio: Boolean

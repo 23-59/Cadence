@@ -26,7 +26,8 @@ data class AudioChunk(
     val startMs: Long,
     val durationMs: Long,
     val isTemporary: Boolean,
-    val overlapLeadingMs: Long = 0L
+    val overlapLeadingMs: Long = 0L,
+    val speechProfile: ChunkSpeechProfile? = null
 )
 
 data class ChunkedAudioPlan(
@@ -49,20 +50,21 @@ data class ChunkedAudioPlan(
 internal object AudioChunker {
 
     internal const val TARGET_SAMPLE_RATE = 24_000
-    internal const val DEFAULT_CHUNK_OVERLAP_MS = 5_000L
+    internal const val DEFAULT_CHUNK_OVERLAP_MS = 2_500L
     private const val CHANNELS_MONO = 1
     private const val BITS_PER_SAMPLE = 16
     private const val BYTES_PER_SAMPLE = 2
     private const val WAV_HEADER_SIZE = 44
-    private const val FRAME_WINDOW_SAMPLES = 960 // 40 ms @ 24 kHz
+    private const val FRAME_WINDOW_SAMPLES = 600 // 25 ms @ 24 kHz
+    private const val FRAME_DURATION_MS = (FRAME_WINDOW_SAMPLES * 1000L) / TARGET_SAMPLE_RATE
     private const val CODEC_TIMEOUT_US = 10_000L
 
     suspend fun chunkToWav(
         audioFile: File,
         cacheParentDir: File,
-        minChunkMs: Long = 95_000L,
-        targetChunkMs: Long = 120_000L,
-        hardMaxChunkMs: Long = 135_000L,
+        minChunkMs: Long = 24_000L,
+        targetChunkMs: Long = 32_000L,
+        hardMaxChunkMs: Long = 40_000L,
         overlapMs: Long = DEFAULT_CHUNK_OVERLAP_MS
     ): ChunkedAudioPlan {
         val tempDir = File(cacheParentDir, "cadence_chunks_${UUID.randomUUID()}").apply { mkdirs() }
@@ -115,6 +117,26 @@ internal object AudioChunker {
             var windowCount = 0
             var consecutiveSilenceFrames = 0
             var speechRmsEma = 1200.0
+            val chunkFrameRms = mutableListOf<Double>()
+
+            fun computeSeedFrameRms(seedSamples: Int, startIdx: Int) {
+                chunkFrameRms.clear()
+                var accSq = 0.0
+                var count = 0
+                for (i in 0 until seedSamples) {
+                    val s = overlapRing[(startIdx + i) % overlapRing.size].toDouble()
+                    accSq += s * s
+                    count++
+                    if (count >= FRAME_WINDOW_SAMPLES) {
+                        chunkFrameRms.add(sqrt(accSq / count))
+                        accSq = 0.0
+                        count = 0
+                    }
+                }
+                if (count > 0) {
+                    chunkFrameRms.add(sqrt(accSq / count))
+                }
+            }
 
             fun ensureChunkOpen(): WavChunkWriter {
                 chunkWriter?.let { return it }
@@ -135,6 +157,9 @@ internal object AudioChunker {
                         val s = overlapRing[(startIdx + i) % overlapRing.size]
                         writer.writeSample(s)
                     }
+                    computeSeedFrameRms(seedSamples, startIdx)
+                } else {
+                    chunkFrameRms.clear()
                 }
                 chunkOverlapLeadingSamples = seedSamples.toLong()
                 chunkStartSample = (totalSamplesWritten - seedSamples.toLong()).coerceAtLeast(0L)
@@ -148,12 +173,22 @@ internal object AudioChunker {
             fun closeCurrentChunk() {
                 val writer = chunkWriter ?: return
                 chunkWriter = null
+                if (windowCount > 0) {
+                    chunkFrameRms.add(sqrt(windowSumSq / windowCount))
+                    windowSumSq = 0.0
+                    windowCount = 0
+                }
                 val samplesInChunk = writer.samplesWritten
                 writer.close()
                 if (samplesInChunk > 0L) {
                     val startMs = samplesInChunkToMs(chunkStartSample)
                     val durationMs = samplesInChunkToMs(samplesInChunk).coerceAtLeast(1L)
                     val leadingOverlapMs = samplesInChunkToMs(chunkOverlapLeadingSamples)
+                    val speechProfile = AcousticTimestampCalibrator.buildSpeechProfileFromFrameRms(
+                        frameRmsValues = chunkFrameRms,
+                        frameDurationMs = FRAME_DURATION_MS,
+                        chunkDurationMs = durationMs
+                    )
                     completedChunks.add(
                         AudioChunk(
                             file = writer.file,
@@ -161,12 +196,14 @@ internal object AudioChunker {
                             startMs = startMs,
                             durationMs = durationMs,
                             isTemporary = true,
-                            overlapLeadingMs = leadingOverlapMs
+                            overlapLeadingMs = leadingOverlapMs,
+                            speechProfile = speechProfile
                         )
                     )
                 } else {
                     runCatching { writer.file.delete() }
                 }
+                chunkFrameRms.clear()
             }
 
             fun emitResampledPcm(sample: Short) {
@@ -180,6 +217,7 @@ internal object AudioChunker {
                 windowCount++
                 if (windowCount >= FRAME_WINDOW_SAMPLES) {
                     val rms = sqrt(windowSumSq / windowCount)
+                    chunkFrameRms.add(rms)
                     windowSumSq = 0.0
                     windowCount = 0
 
@@ -199,7 +237,7 @@ internal object AudioChunker {
                     val shouldSplit = when {
                         currentChunkMs >= hardMaxChunkMs -> true
                         currentChunkMs >= targetChunkMs && rms < dipThreshold -> true
-                        currentChunkMs >= minChunkMs && consecutiveSilenceFrames >= 2 -> true
+                        currentChunkMs >= minChunkMs && consecutiveSilenceFrames >= 3 -> true
                         else -> false
                     }
                     if (shouldSplit) {
@@ -323,14 +361,16 @@ internal object AudioChunker {
                     if (appendWavFiles(prev.file, tail.file, mergedFile, secondSkipDataBytes = tailSkipBytes)) {
                         runCatching { prev.file.delete() }
                         runCatching { tail.file.delete() }
+                        val mergedDurationMs = prev.durationMs + uniqueTailMs
                         completedChunks.add(
                             AudioChunk(
                                 file = mergedFile,
                                 mimeType = "audio/wav",
                                 startMs = prev.startMs,
-                                durationMs = prev.durationMs + uniqueTailMs,
+                                durationMs = mergedDurationMs,
                                 isTemporary = true,
-                                overlapLeadingMs = prev.overlapLeadingMs
+                                overlapLeadingMs = prev.overlapLeadingMs,
+                                speechProfile = analyzeWavSpeechProfile(mergedFile, TARGET_SAMPLE_RATE, mergedDurationMs)
                             )
                         )
                     } else {
@@ -415,7 +455,8 @@ internal object AudioChunker {
                     startMs = chunk.startMs,
                     durationMs = dur1,
                     isTemporary = true,
-                    overlapLeadingMs = chunk.overlapLeadingMs
+                    overlapLeadingMs = chunk.overlapLeadingMs,
+                    speechProfile = analyzeWavSpeechProfile(part1File, wavSampleRate, dur1)
                 ),
                 AudioChunk(
                     file = part2File,
@@ -423,8 +464,51 @@ internal object AudioChunker {
                     startMs = chunk.startMs + dur1 - secondLeadMs,
                     durationMs = dur2,
                     isTemporary = true,
-                    overlapLeadingMs = secondLeadMs
+                    overlapLeadingMs = secondLeadMs,
+                    speechProfile = analyzeWavSpeechProfile(part2File, wavSampleRate, dur2)
                 )
+            )
+        }.getOrNull()
+    }
+
+    internal fun analyzeWavSpeechProfile(
+        wavFile: File,
+        sampleRate: Int,
+        durationMs: Long
+    ): ChunkSpeechProfile? {
+        if (!wavFile.exists() || wavFile.length() <= WAV_HEADER_SIZE || sampleRate <= 0 || durationMs <= 0L) {
+            return null
+        }
+        return runCatching {
+            val frameSamples = ((sampleRate * 25L) / 1000L).toInt().coerceAtLeast(160)
+            val frameBytes = frameSamples * BYTES_PER_SAMPLE
+            val buf = ByteArray(frameBytes)
+            val frameRms = mutableListOf<Double>()
+            FileInputStream(wavFile).use { fis ->
+                var skipped = 0L
+                while (skipped < WAV_HEADER_SIZE) {
+                    val s = fis.skip(WAV_HEADER_SIZE - skipped)
+                    if (s <= 0L) break
+                    skipped += s
+                }
+                while (true) {
+                    val read = fis.read(buf)
+                    if (read < BYTES_PER_SAMPLE) break
+                    val samplesRead = read / BYTES_PER_SAMPLE
+                    var sumSq = 0.0
+                    for (i in 0 until samplesRead) {
+                        val lo = buf[i * 2].toInt() and 0xFF
+                        val hi = buf[i * 2 + 1].toInt()
+                        val sample = ((hi shl 8) or lo).toShort().toDouble()
+                        sumSq += sample * sample
+                    }
+                    frameRms.add(sqrt(sumSq / samplesRead))
+                }
+            }
+            AcousticTimestampCalibrator.buildSpeechProfileFromFrameRms(
+                frameRmsValues = frameRms,
+                frameDurationMs = 25L,
+                chunkDurationMs = durationMs
             )
         }.getOrNull()
     }

@@ -25,6 +25,7 @@ data class PlaybackSnapshot(
     val durationMs: Long = 0L,
     val activeWordIndex: Int = 0,
     val playbackSpeed: Float = 1.0f,
+    val syncOffsetMs: Long = 0L,
     val hasAudio: Boolean = false,
     val isSpeechMode: Boolean = false,
     val errorMessage: UiText? = null
@@ -42,9 +43,38 @@ class AudioSyncEngine(
     private var words: List<SyncedWordEntity> = emptyList()
     private var mediaPlayer: MediaPlayer? = null
     private var mediaTickJob: Job? = null
+    private var syncOffsetMs: Long = 0L
 
     companion object {
         private const val TAG = "AudioSyncEngine"
+        const val MIN_SYNC_OFFSET_MS = -10_000L
+        const val MAX_SYNC_OFFSET_MS = 10_000L
+
+        internal fun clampSyncOffsetMs(offsetMs: Long): Long =
+            offsetMs.coerceIn(MIN_SYNC_OFFSET_MS, MAX_SYNC_OFFSET_MS)
+
+        internal fun findWordIndexForPosition(
+            words: List<SyncedWordEntity>,
+            positionMs: Long,
+            syncOffsetMs: Long = 0L
+        ): Int {
+            if (words.isEmpty()) return 0
+            val effectivePositionMs = (positionMs + syncOffsetMs).coerceAtLeast(0L)
+            var low = 0
+            var high = words.lastIndex
+            var best = 0
+            while (low <= high) {
+                val mid = (low + high) ushr 1
+                val w = words[mid]
+                if (effectivePositionMs < w.startMs) {
+                    high = mid - 1
+                } else {
+                    best = mid
+                    low = mid + 1
+                }
+            }
+            return best
+        }
     }
 
     fun load(
@@ -53,23 +83,31 @@ class AudioSyncEngine(
         durationMs: Long,
         initialWordIndex: Int,
         initialPositionMs: Long,
-        playbackSpeed: Float
+        playbackSpeed: Float,
+        initialSyncOffsetMs: Long = 0L
     ) {
         releaseEngines()
         this.words = words
+        this.syncOffsetMs = clampSyncOffsetMs(initialSyncOffsetMs)
 
         val hasRealAudio = !audioFilePath.isNullOrBlank() && File(audioFilePath).exists()
         val safeWordIdx = initialWordIndex.coerceIn(0, (words.size - 1).coerceAtLeast(0))
         val safePos = if (initialPositionMs > 0L) initialPositionMs
         else words.getOrNull(safeWordIdx)?.startMs ?: 0L
         val safeDuration = maxOf(durationMs, words.lastOrNull()?.endMs ?: 0L)
+        val effectiveWordIdx = if (hasRealAudio && words.isNotEmpty() && initialPositionMs > 0L) {
+            findWordIndexForPosition(words, safePos, this.syncOffsetMs)
+        } else {
+            safeWordIdx
+        }
 
         _state.value = PlaybackSnapshot(
             isPlaying = false,
             currentPositionMs = if (hasRealAudio) safePos.coerceIn(0L, safeDuration.coerceAtLeast(1L)) else 0L,
             durationMs = if (hasRealAudio) safeDuration else 0L,
-            activeWordIndex = safeWordIdx,
+            activeWordIndex = effectiveWordIdx,
             playbackSpeed = playbackSpeed.coerceIn(0.5f, 2.0f),
+            syncOffsetMs = this.syncOffsetMs,
             hasAudio = hasRealAudio,
             errorMessage = null
         )
@@ -161,7 +199,8 @@ class AudioSyncEngine(
     fun seekToWord(wordIndex: Int) {
         if (!_state.value.hasAudio || words.isEmpty()) return
         val safeIdx = wordIndex.coerceIn(0, words.lastIndex)
-        val targetMs = words[safeIdx].startMs
+        val maxDur = _state.value.durationMs.coerceAtLeast(1L)
+        val targetMs = (words[safeIdx].startMs - syncOffsetMs).coerceIn(0L, maxDur)
         val wasPlaying = _state.value.isPlaying
 
         mediaPlayer?.let { seekExact(it, targetMs) }
@@ -212,6 +251,22 @@ class AudioSyncEngine(
         }
     }
 
+    fun setSyncOffsetMs(offsetMs: Long): Long {
+        val clamped = clampSyncOffsetMs(offsetMs)
+        this.syncOffsetMs = clamped
+        val current = _state.value
+        val refreshedWordIdx = if (current.hasAudio && words.isNotEmpty()) {
+            findWordIndexForPosition(current.currentPositionMs)
+        } else {
+            current.activeWordIndex
+        }
+        _state.value = current.copy(
+            syncOffsetMs = clamped,
+            activeWordIndex = refreshedWordIdx
+        )
+        return clamped
+    }
+
     fun updateWordsPreservingPlayback(newWords: List<SyncedWordEntity>) {
         this.words = newWords
         if (newWords.isEmpty()) return
@@ -250,23 +305,8 @@ class AudioSyncEngine(
         }
     }
 
-    private fun findWordIndexForPosition(positionMs: Long): Int {
-        if (words.isEmpty()) return 0
-        var low = 0
-        var high = words.lastIndex
-        var best = 0
-        while (low <= high) {
-            val mid = (low + high) ushr 1
-            val w = words[mid]
-            if (positionMs < w.startMs) {
-                high = mid - 1
-            } else {
-                best = mid
-                low = mid + 1
-            }
-        }
-        return best
-    }
+    private fun findWordIndexForPosition(positionMs: Long): Int =
+        findWordIndexForPosition(words = words, positionMs = positionMs, syncOffsetMs = syncOffsetMs)
 
     fun release() {
         releaseEngines()

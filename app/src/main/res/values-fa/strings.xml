@@ -603,4 +603,24 @@
     <string name="notification_eta_under_minute">کمتر از ۱ دقیقه</string>
     <string name="notification_eta_minutes">%1$s دقیقه</string>
     <string name="notification_eta_hours_minutes">%1$s ساعت و %2$s دقیقه</string>
+
+    <!-- کنترل زنده اختلاف زمان همگام‌سازی -->
+    <string name="sync_offset_button_label">تنظیم زمان</string>
+    <string name="sync_offset_button_value">زمان %1$s</string>
+    <string name="sync_offset_button_cd">تنظیم زنده اختلاف زمانی صوت و متن</string>
+    <string name="sync_offset_bar_title">تنظیم زنده همگام‌سازی</string>
+    <string name="sync_offset_behind_hint">هایلایت عقب است؟ برای جلو بردن + بزنید.</string>
+    <string name="sync_offset_ahead_hint">هایلایت جلو است؟ برای عقب بردن − بزنید.</string>
+    <string name="sync_offset_synced_hint">هنگام پخش، زمان هایلایت را دقیق تنظیم کنید.</string>
+    <string name="sync_offset_reset">بازنشانی</string>
+    <string name="sync_offset_step_minus_half">۰٫۵- ث</string>
+    <string name="sync_offset_step_minus_tenth">۰٫۱- ث</string>
+    <string name="sync_offset_step_plus_tenth">۰٫۱+ ث</string>
+    <string name="sync_offset_step_plus_half">۰٫۵+ ث</string>
+    <string name="sync_offset_decrease_cd">عقب بردن زمان هایلایت</string>
+    <string name="sync_offset_increase_cd">جلو بردن زمان هایلایت</string>
+    <string name="sync_offset_slider_cd">نوار لغزنده اختلاف زمان همگام‌سازی</string>
+    <string name="audio_sync_offset_card_title">اختلاف زمانی زنده هایلایت</string>
+    <string name="audio_sync_offset_card_desc">هایلایت واژه‌ها را بدون پیاده‌سازی مجدد جلو (+) یا عقب (−) ببرید.</string>
 </resources>
+

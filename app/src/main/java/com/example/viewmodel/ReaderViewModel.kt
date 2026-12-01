@@ -321,7 +321,8 @@ class ReaderViewModel(
                 durationMs = book?.durationMs ?: 0L,
                 currentPositionMs = book?.lastPositionMs ?: 0L,
                 activeWordIndex = (book?.lastWordIndex ?: 0).coerceIn(0, maxIdx),
-                playbackSpeed = prefs.playbackSpeed
+                playbackSpeed = prefs.playbackSpeed,
+                syncOffsetMs = book?.syncOffsetMs ?: 0L
             )
         }
         val effectiveNotice = meta.message ?: globalPlayback.sleepFinishedNotice
@@ -1303,6 +1304,21 @@ class ReaderViewModel(
         viewModelScope.launch {
             preferences.setPlaybackSpeed(snapped)
         }
+    }
+
+    fun setSyncOffsetMs(offsetMs: Long) {
+        ensureBookLoadedInController()
+        playbackController.setSyncOffsetMs(offsetMs)
+    }
+
+    fun adjustSyncOffsetMs(deltaMs: Long) {
+        ensureBookLoadedInController()
+        playbackController.adjustSyncOffsetMs(deltaMs)
+    }
+
+    fun resetSyncOffsetMs() {
+        ensureBookLoadedInController()
+        playbackController.setSyncOffsetMs(0L)
     }
 
     fun startSpeechPlayback(startWordIndex: Int? = null) {

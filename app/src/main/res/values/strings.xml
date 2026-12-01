@@ -603,4 +603,24 @@
     <string name="notification_eta_under_minute">&lt;1m</string>
     <string name="notification_eta_minutes">%1$sm</string>
     <string name="notification_eta_hours_minutes">%1$sh %2$sm</string>
+
+    <!-- Live Sync Timing Offset Controls -->
+    <string name="sync_offset_button_label">Timing</string>
+    <string name="sync_offset_button_value">Timing %1$s</string>
+    <string name="sync_offset_button_cd">Live audio-to-text sync timing offset</string>
+    <string name="sync_offset_bar_title">Live Sync Timing</string>
+    <string name="sync_offset_behind_hint">Highlight behind audio? Tap + to advance.</string>
+    <string name="sync_offset_ahead_hint">Highlight ahead of audio? Tap − to delay.</string>
+    <string name="sync_offset_synced_hint">Fine-tune highlight timing while listening.</string>
+    <string name="sync_offset_reset">Reset</string>
+    <string name="sync_offset_step_minus_half">-0.5s</string>
+    <string name="sync_offset_step_minus_tenth">-0.1s</string>
+    <string name="sync_offset_step_plus_tenth">+0.1s</string>
+    <string name="sync_offset_step_plus_half">+0.5s</string>
+    <string name="sync_offset_decrease_cd">Delay highlight timing</string>
+    <string name="sync_offset_increase_cd">Advance highlight timing</string>
+    <string name="sync_offset_slider_cd">Sync timing offset slider</string>
+    <string name="audio_sync_offset_card_title">Live Highlight Timing Offset</string>
+    <string name="audio_sync_offset_card_desc">Nudge word highlights earlier (+) or later (−) without re-transcribing.</string>
 </resources>
+

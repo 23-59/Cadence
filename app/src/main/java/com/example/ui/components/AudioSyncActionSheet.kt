@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -73,10 +74,14 @@ import com.example.viewmodel.AttachAudioState
 fun AudioSyncActionSheet(
     audioDurationMs: Long,
     wordCount: Int,
+    hasAudio: Boolean = audioDurationMs > 0L,
+    syncOffsetMs: Long = 0L,
     attachState: AttachAudioState,
     pendingNewAudioUri: Uri?,
     onPickNewAudio: () -> Unit,
     onClearPendingNewAudio: () -> Unit,
+    onAdjustSyncOffsetMs: (Long) -> Unit = {},
+    onResetSyncOffsetMs: () -> Unit = {},
     onResyncText: (Uri?) -> Unit,
     onRetranscribeAudio: (Uri?, TranscriptionHints) -> Unit,
     onCancelSync: () -> Unit = {},
@@ -250,6 +255,111 @@ fun AudioSyncActionSheet(
                                     .testTag("audio_sync_use_current_button")
                             ) {
                                 Text(stringResource(R.string.audio_sync_use_current))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (hasAudio) {
+                val offsetBadgeText = formatSyncOffsetSeconds(syncOffsetMs, activeLocale)
+                val decreaseCd = stringResource(R.string.sync_offset_decrease_cd)
+                val increaseCd = stringResource(R.string.sync_offset_increase_cd)
+                FrostedGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    style = FrostedGlassDefaults.card(
+                        accentBorderTint = if (syncOffsetMs != 0L) activeSpec.primary.copy(alpha = 0.55f) else null
+                    ),
+                    useLocalHaze = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("audio_sync_offset_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = activeSpec.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.audio_sync_offset_card_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = offsetBadgeText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (syncOffsetMs != 0L) activeSpec.primary else activeSpec.secondary
+                                )
+                            }
+                            if (syncOffsetMs != 0L) {
+                                TextButton(
+                                    onClick = onResetSyncOffsetMs,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("audio_sync_sheet_offset_reset")
+                                ) {
+                                    Text(stringResource(R.string.sync_offset_reset))
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.audio_sync_offset_card_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val steps = listOf(
+                                Triple(-500L, R.string.sync_offset_step_minus_half, "minus_500"),
+                                Triple(-100L, R.string.sync_offset_step_minus_tenth, "minus_100"),
+                                Triple(100L, R.string.sync_offset_step_plus_tenth, "plus_100"),
+                                Triple(500L, R.string.sync_offset_step_plus_half, "plus_500")
+                            )
+                            steps.forEach { (delta, labelRes, tagSuffix) ->
+                                OutlinedButton(
+                                    onClick = { onAdjustSyncOffsetMs(delta) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (delta > 0L) activeSpec.primary.copy(alpha = 0.45f)
+                                        else activeSpec.innerBorder
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("audio_sync_sheet_offset_$tagSuffix")
+                                ) {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Clip
+                                    )
+                                }
                             }
                         }
                     }

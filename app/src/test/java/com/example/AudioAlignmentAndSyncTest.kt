@@ -431,4 +431,135 @@ class AudioAlignmentAndSyncTest {
         )!!
         assertEquals(0.20f, onePassSyncChunk2, 0.001f)
     }
+
+    @Test
+    fun acousticTimestampCalibrator_warpsLaggedWordsBackToAcousticSpeechEndAndOutOfSilence() {
+        val profile = com.example.network.ChunkSpeechProfile(
+            speechStartMs = 800L,
+            speechEndMs = 24_000L,
+            voicedIntervals = listOf(
+                com.example.network.SpeechInterval(800L, 11_000L),
+                com.example.network.SpeechInterval(13_000L, 24_000L)
+            ),
+            silenceGaps = listOf(
+                com.example.network.SpeechInterval(11_000L, 13_000L)
+            )
+        )
+
+        // Simulate 16 words starting synced at 850ms but progressively lagging until 31_200ms
+        val drifted = (0 until 16).map { idx ->
+            val start = 850L + idx * 1_900L
+            SyncedWordEntity(
+                bookId = 0L,
+                wordIndex = idx,
+                paragraphIndex = 0,
+                text = "word$idx",
+                startMs = start,
+                endMs = start + 1_400L
+            )
+        }
+
+        val calibrated = com.example.network.AcousticTimestampCalibrator.calibrateChunkWords(
+            words = drifted,
+            chunkDurationMs = 32_000L,
+            profile = profile
+        )
+
+        assertEquals(16, calibrated.size)
+        // Last word must be pulled back onto actual speechEndMs (<= 24_000ms) rather than lagging at 30_750ms
+        assertTrue(calibrated.last().endMs <= 24_000L)
+        assertTrue(calibrated.first().startMs in 700L..1_100L)
+        for (i in 0 until calibrated.lastIndex) {
+            assertTrue(calibrated[i].startMs < calibrated[i + 1].startMs)
+            assertTrue(calibrated[i].endMs <= calibrated[i + 1].startMs)
+        }
+    }
+
+    @Test
+    fun alignWordsFromAnchors_denseUnalignedGapDoesNotShiftDownstreamAnchorForward() {
+        val tokens = (0 until 35).map { idx ->
+            SyncedWordEntity(
+                bookId = 0L,
+                wordIndex = idx,
+                paragraphIndex = 0,
+                text = "w$idx",
+                startMs = 0L,
+                endMs = 0L
+            )
+        }
+        val result = client.alignWordsFromAnchors(
+            suggestedTitle = "Fast Speech",
+            timingsByIndex = mapOf(
+                0 to (100L to 250L),
+                31 to (2_000L to 2_250L),
+                34 to (3_500L to 3_800L)
+            ),
+            exactWords = tokens,
+            durationMs = 4_000L
+        )
+
+        // Downstream anchors must remain pinned at their real audio timestamps despite 30 dense unaligned words before index 31
+        assertEquals(2_000L, result.words[31].startMs)
+        assertEquals(3_500L, result.words[34].startMs)
+        for (i in 0 until result.words.lastIndex) {
+            assertTrue(result.words[i].startMs < result.words[i + 1].startMs)
+            assertTrue(result.words[i].endMs <= result.words[i + 1].startMs)
+        }
+    }
+
+    @Test
+    fun wordSequenceAligner_alignsEnglishAndPersianVariantsMonotonically() {
+        val targetSlice = listOf(
+            SyncedWordEntity(bookId = 1L, wordIndex = 10, paragraphIndex = 1, text = "Hello,", startMs = 0L, endMs = 0L),
+            SyncedWordEntity(bookId = 1L, wordIndex = 11, paragraphIndex = 1, text = "world!", startMs = 0L, endMs = 0L),
+            SyncedWordEntity(bookId = 1L, wordIndex = 12, paragraphIndex = 1, text = "کتاب", startMs = 0L, endMs = 0L),
+            SyncedWordEntity(bookId = 1L, wordIndex = 13, paragraphIndex = 1, text = "می‌خوانیم", startMs = 0L, endMs = 0L),
+            SyncedWordEntity(bookId = 1L, wordIndex = 14, paragraphIndex = 1, text = "today.", startMs = 0L, endMs = 0L),
+            SyncedWordEntity(bookId = 1L, wordIndex = 15, paragraphIndex = 2, text = "Later", startMs = 0L, endMs = 0L)
+        )
+        val spoken = listOf(
+            SyncedWordEntity(bookId = 0L, wordIndex = 0, paragraphIndex = 0, text = "hello", startMs = 200L, endMs = 600L),
+            SyncedWordEntity(bookId = 0L, wordIndex = 1, paragraphIndex = 0, text = "world", startMs = 650L, endMs = 1_050L),
+            SyncedWordEntity(bookId = 0L, wordIndex = 2, paragraphIndex = 0, text = "كتاب", startMs = 1_200L, endMs = 1_700L),
+            SyncedWordEntity(bookId = 0L, wordIndex = 3, paragraphIndex = 0, text = "میخوانيم", startMs = 1_750L, endMs = 2_400L),
+            SyncedWordEntity(bookId = 0L, wordIndex = 4, paragraphIndex = 0, text = "today", startMs = 2_450L, endMs = 2_900L)
+        )
+
+        val aligned = com.example.network.WordSequenceAligner.alignTranscriptToTargetWords(
+            spokenWords = spoken,
+            targetWords = targetSlice,
+            chunkStartMs = 30_000L
+        )
+
+        assertEquals(setOf(10, 11, 12, 13, 14), aligned.keys)
+        assertEquals(30_200L to 30_600L, aligned[10])
+        assertEquals(31_750L to 32_400L, aligned[13])
+        assertEquals(32_450L to 32_900L, aligned[14])
+    }
+
+    @Test
+    fun audioSyncEngine_findWordIndexForPositionAppliesAndClampsLiveSyncOffset() {
+        val words = listOf(
+            SyncedWordEntity(bookId = 1L, wordIndex = 0, paragraphIndex = 0, text = "One", startMs = 0L, endMs = 1_000L),
+            SyncedWordEntity(bookId = 1L, wordIndex = 1, paragraphIndex = 0, text = "Two", startMs = 1_000L, endMs = 2_000L),
+            SyncedWordEntity(bookId = 1L, wordIndex = 2, paragraphIndex = 0, text = "Three", startMs = 2_000L, endMs = 3_000L),
+            SyncedWordEntity(bookId = 1L, wordIndex = 3, paragraphIndex = 0, text = "Four", startMs = 3_000L, endMs = 4_000L)
+        )
+
+        assertEquals(1, com.example.audio.AudioSyncEngine.findWordIndexForPosition(words, 1_500L, syncOffsetMs = 0L))
+        // Positive offset advances highlight when highlighting lags behind audio
+        assertEquals(2, com.example.audio.AudioSyncEngine.findWordIndexForPosition(words, 1_500L, syncOffsetMs = 1_200L))
+        // Negative offset delays highlight when highlighting is ahead of audio
+        assertEquals(0, com.example.audio.AudioSyncEngine.findWordIndexForPosition(words, 1_500L, syncOffsetMs = -1_000L))
+
+        assertEquals(
+            com.example.audio.AudioSyncEngine.MIN_SYNC_OFFSET_MS,
+            com.example.audio.AudioSyncEngine.clampSyncOffsetMs(-25_000L)
+        )
+        assertEquals(
+            com.example.audio.AudioSyncEngine.MAX_SYNC_OFFSET_MS,
+            com.example.audio.AudioSyncEngine.clampSyncOffsetMs(25_000L)
+        )
+    }
 }
+

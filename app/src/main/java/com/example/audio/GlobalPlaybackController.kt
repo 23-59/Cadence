@@ -1,6 +1,9 @@
 package com.example.audio
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Build
 import com.example.R
 import com.example.data.local.BookEntity
 import com.example.data.local.ReadingSessionEntity
@@ -53,6 +56,9 @@ class GlobalPlaybackController(
     private val _sleepTimer = MutableStateFlow(SleepTimerState())
     private val _sleepNotice = MutableStateFlow<UiText?>(null)
     private val _persianTtsUnavailablePrompt = MutableStateFlow(false)
+    private val _isPreviewingClip = MutableStateFlow(false)
+    private var clipPreviewPlayer: MediaPlayer? = null
+    private var clipPreviewJob: Job? = null
 
     private var latestPrefs = UserPreferences()
     private var sleepJob: Job? = null
@@ -98,6 +104,7 @@ class GlobalPlaybackController(
     val ttsCatalogState: StateFlow<TtsCatalogState> = ttsEngine.catalogState
     val isSpeakingPreview: StateFlow<Boolean> = ttsEngine.isSpeakingPreview
     val persianTtsUnavailablePrompt: StateFlow<Boolean> = _persianTtsUnavailablePrompt.asStateFlow()
+    val isPreviewingClip: StateFlow<Boolean> = _isPreviewingClip.asStateFlow()
 
     fun consumePersianTtsUnavailablePrompt() {
         _persianTtsUnavailablePrompt.value = false
@@ -470,12 +477,92 @@ class GlobalPlaybackController(
         )
     }
 
+    fun refreshActiveBookWords(bookId: Long, newWords: List<SyncedWordEntity>) {
+        val current = _activeBook.value ?: return
+        if (current.id != bookId) return
+        _words.value = newWords
+        _activeBook.value = current.copy(wordCount = newWords.size)
+        if (!_isSpeechMode.value) {
+            engine.updateWordsPreservingPlayback(newWords)
+        }
+    }
+
+    fun previewWordClip(audioFilePath: String?, startMs: Long, endMs: Long) {
+        stopWordClipPreview()
+        if (audioFilePath.isNullOrBlank()) return
+        val file = java.io.File(audioFilePath)
+        if (!file.exists()) return
+        pauseIfPlaying()
+
+        val leadStartMs = (startMs - 160L).coerceAtLeast(0L)
+        val clipEndMs = maxOf(endMs + 280L, leadStartMs + 750L)
+
+        var createdPlayer: MediaPlayer? = null
+        try {
+            createdPlayer = MediaPlayer()
+            clipPreviewPlayer = createdPlayer
+            createdPlayer.apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .build()
+                )
+                setDataSource(audioFilePath)
+                prepare()
+                val totalDuration = duration.toLong().coerceAtLeast(1L)
+                val boundedStart = leadStartMs.coerceIn(0L, (totalDuration - 50L).coerceAtLeast(0L))
+                val boundedEnd = clipEndMs.coerceIn(boundedStart + 200L, totalDuration)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    seekTo(boundedStart, MediaPlayer.SEEK_CLOSEST)
+                } else {
+                    seekTo(boundedStart.toInt())
+                }
+                setOnCompletionListener {
+                    stopWordClipPreview()
+                }
+                start()
+
+                _isPreviewingClip.value = true
+                clipPreviewJob = controllerScope.launch {
+                    while (isActive) {
+                        val playing = runCatching { isPlaying }.getOrDefault(false)
+                        val pos = runCatching { currentPosition.toLong() }.getOrDefault(boundedEnd)
+                        if (!playing || pos >= boundedEnd) {
+                            stopWordClipPreview()
+                            break
+                        }
+                        delay(30L)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            runCatching { createdPlayer?.release() }
+            if (clipPreviewPlayer === createdPlayer) {
+                clipPreviewPlayer = null
+            }
+            stopWordClipPreview()
+        }
+    }
+
+    fun stopWordClipPreview() {
+        clipPreviewJob?.cancel()
+        clipPreviewJob = null
+        runCatching {
+            clipPreviewPlayer?.stop()
+            clipPreviewPlayer?.release()
+        }
+        clipPreviewPlayer = null
+        _isPreviewingClip.value = false
+    }
+
     fun onBookDeleted(bookId: Long) {
         deletedBookIds.add(bookId)
         if (audioSessionBook?.id == bookId) {
             clearAudioSessionFields()
         }
         if (_activeBook.value?.id == bookId) {
+            stopWordClipPreview()
             cancelSleepTimer()
             engine.pause()
             engine.release()
@@ -488,6 +575,7 @@ class GlobalPlaybackController(
     }
 
     fun stopAndClearSession() {
+        stopWordClipPreview()
         finalizePlayingElapsedAndFlush(resetAfter = true)
         persistCurrentProgress()
         cancelSleepTimer()

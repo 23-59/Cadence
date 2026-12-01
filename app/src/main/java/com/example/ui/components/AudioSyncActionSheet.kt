@@ -58,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.network.TranscriptionHints
+import com.example.network.TranscriptionLanguageHint
 import com.example.network.TranscriptionStage
 import com.example.ui.theme.LocalActiveLocale
 import com.example.ui.theme.LocalAppThemeSpec
@@ -74,7 +76,7 @@ fun AudioSyncActionSheet(
     onPickNewAudio: () -> Unit,
     onClearPendingNewAudio: () -> Unit,
     onResyncText: (Uri?) -> Unit,
-    onRetranscribeAudio: (Uri?) -> Unit,
+    onRetranscribeAudio: (Uri?, TranscriptionHints) -> Unit,
     onDismissError: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onDismiss: () -> Unit
@@ -86,6 +88,8 @@ fun AudioSyncActionSheet(
     val isRunning = attachState is AttachAudioState.Running
 
     var confirmRetranscribe by remember(pendingNewAudioUri) { mutableStateOf(false) }
+    var languageHint by remember { mutableStateOf(TranscriptionLanguageHint.AUTO) }
+    var customGlossary by remember { mutableStateOf("") }
 
     val pendingFileName = remember(pendingNewAudioUri) {
         pendingNewAudioUri?.let { uri ->
@@ -253,11 +257,32 @@ fun AudioSyncActionSheet(
             AnimatedVisibility(visible = attachState is AttachAudioState.Running) {
                 val running = attachState as? AttachAudioState.Running
                 if (running != null) {
-                    val stageText = when (running.stage) {
-                        TranscriptionStage.PREPARING -> stringResource(R.string.import_status_preparing)
-                        TranscriptionStage.UPLOADING -> stringResource(R.string.import_status_uploading)
-                        TranscriptionStage.TRANSCRIBING -> stringResource(R.string.import_status_transcribing)
-                        TranscriptionStage.SAVING -> stringResource(R.string.import_status_saving)
+                    val showChunkProgress =
+                        (running.stage == TranscriptionStage.TRANSCRIBING ||
+                            running.stage == TranscriptionStage.AUDITING) &&
+                            running.totalChunks > 1
+                    val stageText = when {
+                        running.stage == TranscriptionStage.AUDITING && running.totalChunks > 1 -> stringResource(
+                            R.string.import_status_auditing_progress,
+                            formatLocalizedNumber(
+                                (running.completedChunks + 1).coerceAtMost(running.totalChunks),
+                                activeLocale
+                            ),
+                            formatLocalizedNumber(running.totalChunks, activeLocale)
+                        )
+                        running.stage == TranscriptionStage.AUDITING -> stringResource(R.string.import_status_auditing)
+                        showChunkProgress -> stringResource(
+                            R.string.import_status_transcribing_progress,
+                            formatLocalizedNumber(
+                                (running.completedChunks + 1).coerceAtMost(running.totalChunks),
+                                activeLocale
+                            ),
+                            formatLocalizedNumber(running.totalChunks, activeLocale)
+                        )
+                        running.stage == TranscriptionStage.PREPARING -> stringResource(R.string.import_status_preparing)
+                        running.stage == TranscriptionStage.UPLOADING -> stringResource(R.string.import_status_uploading)
+                        running.stage == TranscriptionStage.TRANSCRIBING -> stringResource(R.string.import_status_transcribing)
+                        else -> stringResource(R.string.import_status_saving)
                     }
                     FrostedGlassSurface(
                         shape = RoundedCornerShape(18.dp),
@@ -288,11 +313,23 @@ fun AudioSyncActionSheet(
                                     fontWeight = FontWeight.Medium
                                 )
                             }
-                            LinearProgressIndicator(
-                                color = activeSpec.primary,
-                                trackColor = activeSpec.innerSurface,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            if (showChunkProgress) {
+                                LinearProgressIndicator(
+                                    progress = {
+                                        (running.completedChunks.toFloat() / running.totalChunks.toFloat())
+                                            .coerceIn(0.04f, 1f)
+                                    },
+                                    color = activeSpec.primary,
+                                    trackColor = activeSpec.innerSurface,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    color = activeSpec.primary,
+                                    trackColor = activeSpec.innerSurface,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }
@@ -422,6 +459,15 @@ fun AudioSyncActionSheet(
                 }
             }
 
+            // Optional Language & Glossary Hints for Re-transcription
+            AccuracyHintsCard(
+                selectedLanguage = languageHint,
+                customGlossary = customGlossary,
+                enabled = !isRunning,
+                onSelectLanguage = { languageHint = it },
+                onGlossaryChanged = { customGlossary = it }
+            )
+
             // Action 2: Re-transcribe from Audio (with inline confirmation)
             FrostedGlassSurface(
                 shape = RoundedCornerShape(20.dp),
@@ -512,7 +558,13 @@ fun AudioSyncActionSheet(
                                 FilledTonalButton(
                                     onClick = {
                                         confirmRetranscribe = false
-                                        onRetranscribeAudio(pendingNewAudioUri)
+                                        onRetranscribeAudio(
+                                            pendingNewAudioUri,
+                                            TranscriptionHints(
+                                                languageHint = languageHint,
+                                                customGlossary = customGlossary
+                                            )
+                                        )
                                     },
                                     colors = ButtonDefaults.filledTonalButtonColors(
                                         containerColor = activeSpec.secondary.copy(alpha = 0.22f),

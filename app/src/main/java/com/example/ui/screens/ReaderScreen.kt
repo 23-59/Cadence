@@ -212,6 +212,7 @@ fun ReaderScreen(
     val isVoiceActive = playback.hasActiveVoiceOrAudio
     val ttsCatalogState by viewModel.ttsCatalogState.collectAsStateWithLifecycle()
     val isSpeakingPreview by viewModel.isSpeakingPreview.collectAsStateWithLifecycle()
+    val isPreviewingClip by viewModel.isPreviewingClip.collectAsStateWithLifecycle()
     val showPersianTtsAlert by viewModel.persianTtsUnavailablePrompt.collectAsStateWithLifecycle()
 
     val isPersianBookText = remember(book?.id, uiState.words.size) {
@@ -1031,6 +1032,8 @@ fun ReaderScreen(
                         popover = popover,
                         totalWords = uiState.words.size,
                         hasAudio = isVoiceActive,
+                        hasAudioFile = book.hasAudio,
+                        isPreviewingClip = isPreviewingClip,
                         isTtsDisabled = isTtsDisabled,
                         isDarkSurface = readerColors.isDark,
                         isSelectionAlreadyHighlighted = isAlreadyHighlighted,
@@ -1049,6 +1052,8 @@ fun ReaderScreen(
                             viewModel.startSpeechPlayback(popover.startWordIndex)
                             viewModel.dismissWordPopover()
                         },
+                        onPlayAudioClip = viewModel::playSelectionAudioPreview,
+                        onEditWords = viewModel::editSelectedWords,
                         onExplainWithAi = viewModel::explainPopoverWordWithGemini,
                         onCopy = {
                             clipboardManager.setText(AnnotatedString(popover.selectedText))
@@ -1401,9 +1406,9 @@ fun ReaderScreen(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 viewModel.resyncExistingTextWithAudio(newUri)
             },
-            onRetranscribeAudio = { newUri ->
+            onRetranscribeAudio = { newUri, hints ->
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                viewModel.retranscribeBookFromAudio(newUri)
+                viewModel.retranscribeBookFromAudio(newUri, hints)
             },
             onDismissError = viewModel::dismissAttachAudioError,
             onOpenAiSettings = { showAiSettingsSheet = true },
@@ -2238,11 +2243,33 @@ private fun FrostedSilentAttachDeck(
         ) {
             when (attachState) {
                 is AttachAudioState.Running -> {
-                    val stageText = when (attachState.stage) {
-                        TranscriptionStage.PREPARING -> stringResource(R.string.import_status_preparing)
-                        TranscriptionStage.UPLOADING -> stringResource(R.string.import_status_uploading)
-                        TranscriptionStage.TRANSCRIBING -> stringResource(R.string.import_status_transcribing)
-                        TranscriptionStage.SAVING -> stringResource(R.string.import_status_saving)
+                    val activeLocale = LocalActiveLocale.current
+                    val showChunkProgress =
+                        (attachState.stage == TranscriptionStage.TRANSCRIBING ||
+                            attachState.stage == TranscriptionStage.AUDITING) &&
+                            attachState.totalChunks > 1
+                    val stageText = when {
+                        attachState.stage == TranscriptionStage.AUDITING && attachState.totalChunks > 1 -> stringResource(
+                            R.string.import_status_auditing_progress,
+                            formatLocalizedNumber(
+                                (attachState.completedChunks + 1).coerceAtMost(attachState.totalChunks),
+                                activeLocale
+                            ),
+                            formatLocalizedNumber(attachState.totalChunks, activeLocale)
+                        )
+                        attachState.stage == TranscriptionStage.AUDITING -> stringResource(R.string.import_status_auditing)
+                        showChunkProgress -> stringResource(
+                            R.string.import_status_transcribing_progress,
+                            formatLocalizedNumber(
+                                (attachState.completedChunks + 1).coerceAtMost(attachState.totalChunks),
+                                activeLocale
+                            ),
+                            formatLocalizedNumber(attachState.totalChunks, activeLocale)
+                        )
+                        attachState.stage == TranscriptionStage.PREPARING -> stringResource(R.string.import_status_preparing)
+                        attachState.stage == TranscriptionStage.UPLOADING -> stringResource(R.string.import_status_uploading)
+                        attachState.stage == TranscriptionStage.TRANSCRIBING -> stringResource(R.string.import_status_transcribing)
+                        else -> stringResource(R.string.import_status_saving)
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2259,11 +2286,23 @@ private fun FrostedSilentAttachDeck(
                             color = colors.proseColor
                         )
                     }
-                    LinearProgressIndicator(
-                        color = colors.primaryAccent,
-                        trackColor = colors.proseColor.copy(alpha = 0.14f),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (showChunkProgress) {
+                        LinearProgressIndicator(
+                            progress = {
+                                (attachState.completedChunks.toFloat() / attachState.totalChunks.toFloat())
+                                    .coerceIn(0.04f, 1f)
+                            },
+                            color = colors.primaryAccent,
+                            trackColor = colors.proseColor.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            color = colors.primaryAccent,
+                            trackColor = colors.proseColor.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
 
                 is AttachAudioState.Error -> {

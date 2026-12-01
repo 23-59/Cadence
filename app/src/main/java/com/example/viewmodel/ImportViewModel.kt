@@ -18,6 +18,8 @@ import com.example.data.repository.PickedAudioMeta
 import com.example.network.GeminiApiKeyMissingException
 import com.example.network.GeminiConnectionTestState
 import com.example.network.GeminiTranscriptionClient
+import com.example.network.TranscriptionHints
+import com.example.network.TranscriptionLanguageHint
 import com.example.network.TranscriptionStage
 import com.example.ui.theme.AtelierCoverPalettes
 import com.example.ui.theme.CoverPalette
@@ -49,7 +51,11 @@ enum class ImportMode {
 
 sealed interface ImportProcessState {
     data object Idle : ImportProcessState
-    data class Running(val stage: TranscriptionStage) : ImportProcessState
+    data class Running(
+        val stage: TranscriptionStage,
+        val completedChunks: Int = 0,
+        val totalChunks: Int = 0
+    ) : ImportProcessState
     data class Success(val createdBookId: Long) : ImportProcessState
     data class Error(
         val message: UiText,
@@ -67,6 +73,8 @@ data class ImportFormState(
     val title: String = "",
     val author: String = "",
     val providedText: String = "",
+    val languageHint: TranscriptionLanguageHint = TranscriptionLanguageHint.AUTO,
+    val customGlossary: String = "",
     val selectedPalette: CoverPalette = AtelierCoverPalettes.first(),
     val customCoverPath: String? = null,
     val processState: ImportProcessState = ImportProcessState.Idle
@@ -116,6 +124,14 @@ class ImportViewModel(
 
     fun updateProvidedText(value: String) {
         _form.update { it.copy(providedText = value) }
+    }
+
+    fun updateLanguageHint(languageHint: TranscriptionLanguageHint) {
+        _form.update { it.copy(languageHint = languageHint) }
+    }
+
+    fun updateCustomGlossary(glossary: String) {
+        _form.update { it.copy(customGlossary = glossary) }
     }
 
     fun selectCoverPalette(palette: CoverPalette) {
@@ -465,9 +481,40 @@ class ImportViewModel(
                     durationMs = audio.durationMs,
                     apiKey = prefs.geminiApiKey,
                     model = prefs.geminiModel,
+                    hints = TranscriptionHints(
+                        languageHint = form.languageHint,
+                        customGlossary = form.customGlossary
+                    ),
                     onStage = { stage ->
-                        _form.update { it.copy(processState = ImportProcessState.Running(stage)) }
-                    }
+                        _form.update { state ->
+                            val prevRunning = state.processState as? ImportProcessState.Running
+                            val keepChunkCount = stage == TranscriptionStage.TRANSCRIBING ||
+                                stage == TranscriptionStage.AUDITING
+                            state.copy(
+                                processState = ImportProcessState.Running(
+                                    stage = stage,
+                                    completedChunks = if (keepChunkCount) {
+                                        prevRunning?.completedChunks ?: 0
+                                    } else 0,
+                                    totalChunks = if (keepChunkCount) {
+                                        prevRunning?.totalChunks ?: 0
+                                    } else 0
+                                )
+                            )
+                        }
+                    },
+                    onProgress = { completed, total ->
+                        _form.update { state ->
+                            state.copy(
+                                processState = ImportProcessState.Running(
+                                    stage = TranscriptionStage.TRANSCRIBING,
+                                    completedChunks = completed,
+                                    totalChunks = total
+                                )
+                            )
+                        }
+                    },
+                    cacheDir = appContext.cacheDir
                 )
 
                 result.fold(

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FormatColorText
@@ -56,16 +57,20 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShortText
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -155,6 +160,8 @@ fun FloatingWordPopoverCard(
     popover: WordPopoverState,
     totalWords: Int,
     hasAudio: Boolean,
+    hasAudioFile: Boolean = hasAudio,
+    isPreviewingClip: Boolean = false,
     isTtsDisabled: Boolean = false,
     isDarkSurface: Boolean,
     isSelectionAlreadyHighlighted: Boolean = false,
@@ -162,6 +169,8 @@ fun FloatingWordPopoverCard(
     hazeState: HazeState? = null,
     onJumpHere: () -> Unit,
     onReadAloudFromHere: () -> Unit = {},
+    onPlayAudioClip: () -> Unit = {},
+    onEditWords: (String) -> Unit = {},
     onExplainWithAi: () -> Unit,
     onCopy: () -> Unit,
     onQuickHighlight: () -> Unit,
@@ -183,6 +192,12 @@ fun FloatingWordPopoverCard(
     val themeSpec = LocalAppThemeSpec.current
     val surfaceSpec = appThemeSpecFor(themeSpec.palette, isDark = isDarkSurface)
     val activeLocale = LocalActiveLocale.current
+    var isEditing by remember(popover.startWordIndex, popover.endWordIndex, popover.selectedText) {
+        mutableStateOf(false)
+    }
+    var editDraft by remember(popover.startWordIndex, popover.endWordIndex, popover.selectedText) {
+        mutableStateOf(popover.selectedText)
+    }
 
     FrostedGlassSurface(
         shape = RoundedCornerShape(26.dp),
@@ -428,6 +443,19 @@ fun FloatingWordPopoverCard(
                     )
                 }
                 SecondaryPopoverChip(
+                    label = stringResource(R.string.popover_edit),
+                    icon = Icons.Rounded.Edit,
+                    tint = if (isEditing) surfaceSpec.tertiary else surfaceSpec.primary,
+                    surfaceSpec = surfaceSpec,
+                    onClick = {
+                        isEditing = !isEditing
+                        if (isEditing) {
+                            editDraft = popover.selectedText
+                        }
+                    },
+                    testTag = "popover_action_edit"
+                )
+                SecondaryPopoverChip(
                     label = stringResource(R.string.popover_note),
                     icon = Icons.Rounded.EditNote,
                     tint = surfaceSpec.primary,
@@ -461,6 +489,139 @@ fun FloatingWordPopoverCard(
                         onClick = onReadAloudFromHere,
                         testTag = "popover_action_read_aloud"
                     )
+                }
+            }
+
+            // Inline Transcript Word Editor + Audio Snippet Replay
+            AnimatedVisibility(visible = isEditing) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(surfaceSpec.innerSurface)
+                        .border(1.dp, surfaceSpec.innerBorder, RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.popover_edit_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = surfaceSpec.textPrimary
+                        )
+                        if (hasAudioFile && popover.endTimestampMs > 0L) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isPreviewingClip) surfaceSpec.secondary.copy(alpha = 0.22f)
+                                else surfaceSpec.primary.copy(alpha = 0.14f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isPreviewingClip) surfaceSpec.secondary.copy(alpha = 0.55f)
+                                    else surfaceSpec.primary.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onPlayAudioClip)
+                                    .testTag("popover_edit_play_clip")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPreviewingClip) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = if (isPreviewingClip) surfaceSpec.secondary else surfaceSpec.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (isPreviewingClip) R.string.popover_edit_stop_clip
+                                            else R.string.popover_edit_play_clip
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isPreviewingClip) surfaceSpec.secondary else surfaceSpec.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = editDraft,
+                        onValueChange = { editDraft = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.popover_edit_placeholder),
+                                color = surfaceSpec.textSecondary
+                            )
+                        },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            textDirection = TextDirection.Content,
+                            color = surfaceSpec.textPrimary
+                        ),
+                        minLines = 1,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = surfaceSpec.primary,
+                            unfocusedBorderColor = surfaceSpec.innerBorder,
+                            focusedTextColor = surfaceSpec.textPrimary,
+                            unfocusedTextColor = surfaceSpec.textPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("popover_edit_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { isEditing = false },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("popover_edit_cancel")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cancel),
+                                color = surfaceSpec.textSecondary
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        val canSave = editDraft.trim().isNotEmpty() &&
+                            editDraft.trim() != popover.selectedText.trim()
+                        FilledTonalButton(
+                            onClick = {
+                                isEditing = false
+                                onEditWords(editDraft)
+                            },
+                            enabled = canSave,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = surfaceSpec.primary.copy(alpha = 0.22f),
+                                contentColor = surfaceSpec.primary
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("popover_edit_save")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.popover_edit_save),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
 

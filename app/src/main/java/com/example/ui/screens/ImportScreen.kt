@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -94,6 +95,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.preferences.GeminiModelOption
 import com.example.network.TranscriptionStage
+import com.example.ui.components.AccuracyHintsCard
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.FrostedGlassDefaults
 import com.example.ui.components.FrostedGlassSurface
@@ -198,6 +200,16 @@ fun ImportScreen(
                 )
             }
 
+            AnimatedVisibility(visible = form.mode == ImportMode.AUTO_TRANSCRIBE) {
+                AccuracyHintsCard(
+                    selectedLanguage = form.languageHint,
+                    customGlossary = form.customGlossary,
+                    enabled = !isBusy,
+                    onSelectLanguage = viewModel::updateLanguageHint,
+                    onGlossaryChanged = viewModel::updateCustomGlossary
+                )
+            }
+
             AnimatedVisibility(visible = form.mode != ImportMode.AUTO_TRANSCRIBE) {
                 ManuscriptGlassCard(
                     form = form,
@@ -226,6 +238,8 @@ fun ImportScreen(
             if (processState is ImportProcessState.Running) {
                 LiquidWaveProcessingCard(
                     stage = processState.stage,
+                    completedChunks = processState.completedChunks,
+                    totalChunks = processState.totalChunks,
                     model = prefs.geminiModel
                 )
             }
@@ -1456,14 +1470,29 @@ private fun EditionGlassMetadataCard(
 @Composable
 private fun LiquidWaveProcessingCard(
     stage: TranscriptionStage,
+    completedChunks: Int = 0,
+    totalChunks: Int = 0,
     model: GeminiModelOption
 ) {
     val themeSpec = LocalAppThemeSpec.current
-    val label = when (stage) {
-        TranscriptionStage.PREPARING -> stringResource(R.string.import_status_preparing)
-        TranscriptionStage.UPLOADING -> stringResource(R.string.import_status_uploading)
-        TranscriptionStage.TRANSCRIBING -> stringResource(R.string.import_status_transcribing)
-        TranscriptionStage.SAVING -> stringResource(R.string.import_status_saving)
+    val activeLocale = LocalActiveLocale.current
+    val showChunkProgress = (stage == TranscriptionStage.TRANSCRIBING || stage == TranscriptionStage.AUDITING) && totalChunks > 1
+    val label = when {
+        stage == TranscriptionStage.AUDITING && totalChunks > 1 -> stringResource(
+            R.string.import_status_auditing_progress,
+            formatLocalizedNumber((completedChunks + 1).coerceAtMost(totalChunks), activeLocale),
+            formatLocalizedNumber(totalChunks, activeLocale)
+        )
+        stage == TranscriptionStage.AUDITING -> stringResource(R.string.import_status_auditing)
+        showChunkProgress -> stringResource(
+            R.string.import_status_transcribing_progress,
+            formatLocalizedNumber((completedChunks + 1).coerceAtMost(totalChunks), activeLocale),
+            formatLocalizedNumber(totalChunks, activeLocale)
+        )
+        stage == TranscriptionStage.PREPARING -> stringResource(R.string.import_status_preparing)
+        stage == TranscriptionStage.UPLOADING -> stringResource(R.string.import_status_uploading)
+        stage == TranscriptionStage.TRANSCRIBING -> stringResource(R.string.import_status_transcribing)
+        else -> stringResource(R.string.import_status_saving)
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "liquid_studio_wave")
@@ -1485,51 +1514,66 @@ private fun LiquidWaveProcessingCard(
             .fillMaxWidth()
             .testTag("import_progress_card")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Canvas(
-                modifier = Modifier
-                    .width(56.dp)
-                    .height(34.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                val barCount = 7
-                val gap = 4.dp.toPx()
-                val barWidth = (size.width - gap * (barCount - 1)) / barCount
-                val brush = Brush.verticalGradient(
-                    listOf(themeSpec.secondary, themeSpec.primary, themeSpec.meshOrb2)
-                )
-                for (i in 0 until barCount) {
-                    val norm = (sin(phase + i * 0.72f) + 1f) / 2f
-                    val h = size.height * (0.25f + 0.75f * norm)
-                    val top = (size.height - h) / 2f
-                    drawRoundRect(
-                        brush = brush,
-                        topLeft = Offset(i * (barWidth + gap), top),
-                        size = Size(barWidth, h),
-                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                Canvas(
+                    modifier = Modifier
+                        .width(56.dp)
+                        .height(34.dp)
+                ) {
+                    val barCount = 7
+                    val gap = 4.dp.toPx()
+                    val barWidth = (size.width - gap * (barCount - 1)) / barCount
+                    val brush = Brush.verticalGradient(
+                        listOf(themeSpec.secondary, themeSpec.primary, themeSpec.meshOrb2)
+                    )
+                    for (i in 0 until barCount) {
+                        val norm = (sin(phase + i * 0.72f) + 1f) / 2f
+                        val h = size.height * (0.25f + 0.75f * norm)
+                        val top = (size.height - h) / 2f
+                        drawRoundRect(
+                            brush = brush,
+                            topLeft = Offset(i * (barWidth + gap), top),
+                            size = Size(barWidth, h),
+                            cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.import_gemini_engine_footer, model.localizedShortName()),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = themeSpec.secondary
                     )
                 }
             }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.import_gemini_engine_footer, model.localizedShortName()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = themeSpec.secondary
+            if (showChunkProgress) {
+                LinearProgressIndicator(
+                    progress = { (completedChunks.toFloat() / totalChunks.toFloat()).coerceIn(0.04f, 1f) },
+                    color = themeSpec.primary,
+                    trackColor = themeSpec.innerSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
                 )
             }
         }

@@ -279,7 +279,7 @@
     <string name="import_pick_pdf">انتخاب PDF</string>
     <string name="import_pick_txt">انتخاب .txt</string>
     <string name="import_pick_audio">انتخاب فایل صوتی</string>
-    <string name="import_audio_formats">MP3، M4A، WAV، OGG، AAC • تا ۱۹ مگابایت</string>
+    <string name="import_audio_formats">MP3، M4A، WAV، OGG، AAC • پشتیبانی از فایل‌های طولانی</string>
     <string name="import_change_audio">جایگزینی</string>
     <string name="import_book_title_label">عنوان جلد</string>
     <string name="import_author_label">نویسنده یا گوینده</string>
@@ -301,6 +301,7 @@
     <string name="import_status_preparing">بررسی فایل…</string>
     <string name="import_status_uploading">در حال ارسال به جمینای…</string>
     <string name="import_status_transcribing">در حال همگام‌سازی زمان کلمات…</string>
+    <string name="import_status_transcribing_progress">همگام‌سازی بخش %1$s از %2$s…</string>
     <string name="import_status_saving">در حال صحافی جلد…</string>
 
     <!-- Vault / Saved Screen -->
@@ -447,8 +448,8 @@
     <string name="gemini_error_network">خطای شبکه هنگام ارتباط با سرویس جمینای.</string>
     <string name="gemini_error_test_failed">تأیید کلید دسترسی جمینای ناموفق بود.</string>
     <string name="gemini_error_audio_unreadable">خواندن فایل صوتی انتخاب‌شده ممکن نیست.</string>
-    <string name="gemini_error_audio_too_large">حجم فایل صوتی از سقف ۱۹ مگابایت بیشتر است. لطفاً فایل کوتاه‌تر یا فشرده‌تری انتخاب کنید.</string>
-    <string name="gemini_error_transcription_timeout">زمان پیاده‌سازی جمینای پس از ۶۰ ثانیه به پایان رسید. فایل صوتی کوتاه‌تری را امتحان کنید.</string>
+    <string name="gemini_error_audio_too_large">فایل صوتی از سقف مجاز فراتر است یا پردازش آن ممکن نشد.</string>
+    <string name="gemini_error_transcription_timeout">زمان پیاده‌سازی جمینای به پایان رسید. اتصال اینترنت را بررسی کنید یا مدل دیگری را در تنظیمات هوش مصنوعی امتحان کنید.</string>
     <string name="gemini_error_transcription_failed">پیاده‌سازی صدا با جمینای ناموفق بود.</string>
     <string name="gemini_error_pdf_unreadable">خواندن فایل پی‌دی‌اف انتخاب‌شده ممکن نیست.</string>
     <string name="gemini_error_pdf_too_large">حجم فایل پی‌دی‌اف از سقف ۱۹ مگابایت برای بازشناسی جمینای بیشتر است.</string>
@@ -472,7 +473,7 @@
     <string name="reader_error_explanation_timeout">زمان دریافت توضیح پس از ۶۰ ثانیه به پایان رسید.</string>
     <string name="reader_error_explain_failed">جمینای نتوانست این بخش را توضیح دهد.</string>
     <string name="reader_error_attach_audio_failed">همگام‌سازی صدا با متن ناموفق بود.</string>
-    <string name="reader_error_attach_audio_timeout">زمان همگام‌سازی صدا پس از ۶۰ ثانیه به پایان رسید. لطفاً فایل کوتاه‌تری را امتحان کنید.</string>
+    <string name="reader_error_attach_audio_timeout">زمان همگام‌سازی صدا به پایان رسید. اتصال خود را بررسی کرده و دوباره تلاش کنید.</string>
     <string name="reader_error_attach_audio_generic">همگام‌سازی صدا ناموفق بود. لطفاً دوباره تلاش کنید.</string>
     <string name="reader_error_ai_empty_response">جمینای پاسخ خالی برگرداند.</string>
     <string name="reader_error_ai_timeout">زمان پاسخ جمینای پس از ۶۰ ثانیه به پایان رسید. لطفاً دوباره تلاش کنید.</string>
@@ -499,7 +500,7 @@
     <string name="import_error_select_audio_first">لطفاً ابتدا یک فایل صوتی انتخاب کنید.</string>
     <string name="import_error_missing_text_for_sync">لطفاً یک فایل PDF یا متنی وارد کنید یا متن را برای همگام‌سازی با صدا بچسبانید.</string>
     <string name="import_error_transcription_failed">پیاده‌سازی فایل صوتی ناموفق بود.</string>
-    <string name="import_error_transcription_timeout">زمان پیاده‌سازی پس از ۶۰ ثانیه به پایان رسید. فایل کوتاه‌تری را امتحان کنید.</string>
+    <string name="import_error_transcription_timeout">زمان پیاده‌سازی به پایان رسید. اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.</string>
     <string name="import_error_transcription_generic">پیاده‌سازی ناموفق بود. لطفاً دوباره تلاش کنید.</string>
     <string name="pdf_error_open">باز کردن فایل پی‌دی‌اف انتخاب‌شده ممکن نیست.</string>
     <string name="pdf_error_encrypted">این فایل پی‌دی‌اف دارای رمز عبور است و قابل خواندن نیست.</string>
@@ -556,4 +557,25 @@
     <string name="audio_sync_retranscribe_confirm_cta">تایید پیاده‌سازی مجدد</string>
     <string name="reader_audio_sync_missing_file">فایل صوتی متصل پیدا نشد. برای ادامه یک فایل صوتی انتخاب کنید.</string>
     <string name="reader_snackbar_audio_retranscribed">فایل صوتی دوباره پیاده‌سازی و واژه‌به‌واژه همگام شد!</string>
+
+    <!-- بازبینی دقیق پیاده‌سازی، راهنما و ویرایش مستقیم واژه -->
+    <string name="import_status_auditing">در حال بازبینی متن با صوت…</string>
+    <string name="import_status_auditing_progress">بازبینی دقیق بخش %1$s از %2$s…</string>
+    <string name="accuracy_hints_title">راهنمای دقت و واژه‌نامه</string>
+    <string name="accuracy_hints_subtitle">انتخاب زبان گفتار و املای نام‌های خاص (اختیاری)</string>
+    <string name="accuracy_hints_language_label">زبان گفتار</string>
+    <string name="accuracy_lang_auto">خودکار</string>
+    <string name="accuracy_lang_english">انگلیسی</string>
+    <string name="accuracy_lang_persian">فارسی</string>
+    <string name="accuracy_lang_bilingual">دوزبانه</string>
+    <string name="accuracy_hints_glossary_label">نام‌ها، اصطلاحات و واژه‌های تخصصی</string>
+    <string name="accuracy_hints_glossary_placeholder">مثال: کدنس، شاهنامه، حافظ، کافکا</string>
+    <string name="accuracy_hints_glossary_helper">واژه‌های جداشده با ویرگول در هر دو مرحله پیاده‌سازی و بازبینی با املای دقیق ثبت می‌شوند.</string>
+    <string name="popover_edit">ویرایش</string>
+    <string name="popover_edit_title">ویرایش واژه‌های متن</string>
+    <string name="popover_edit_placeholder">واژه یا عبارت اصلاح‌شده را وارد کنید</string>
+    <string name="popover_edit_play_clip">پخش این بخش</string>
+    <string name="popover_edit_stop_clip">توقف پخش</string>
+    <string name="popover_edit_save">ذخیره</string>
+    <string name="reader_snackbar_words_updated">متن اصلاح و با زمان‌بندی همگام شد!</string>
 </resources>

@@ -158,6 +158,45 @@ class CadenceRepository(
         )
     }
 
+    suspend fun updateWordRangeText(
+        bookId: Long,
+        startWordIndex: Int,
+        endWordIndex: Int,
+        editedText: String,
+        language: AppLanguage = AppLanguage.SYSTEM
+    ): List<SyncedWordEntity>? = withContext(Dispatchers.IO) {
+        if (bookId in deletedBookIds) return@withContext null
+        val book = dao.getBookById(bookId) ?: return@withContext null
+        val existingWords = dao.getWordsForBook(bookId)
+        val updatedWords = com.example.data.local.WordEditHelper.applyEditedRange(
+            allWords = existingWords,
+            startWordIndex = startWordIndex,
+            endWordIndex = endWordIndex,
+            editedText = editedText
+        ) ?: return@withContext null
+
+        val localizedContext = context.withAppLocale(language)
+        val locale = language.resolveLocale(context.resources.configuration)
+        val formattedCount = NumberFormat.getIntegerInstance(locale).format(updatedWords.size)
+        val updatedSubtitle = when (book.sourceType) {
+            BookSourceType.AI_TRANSCRIBED ->
+                localizedContext.getString(R.string.import_subtitle_gemini_transcribed, formattedCount)
+            BookSourceType.TEXT_AUDIO_SYNC ->
+                localizedContext.getString(R.string.repo_subtitle_attached_audio, formattedCount)
+            BookSourceType.TEXT_ONLY ->
+                localizedContext.getString(R.string.import_subtitle_manuscript, formattedCount)
+            else -> book.subtitle
+        }
+        val clampedLastWord = book.lastWordIndex.coerceIn(0, (updatedWords.size - 1).coerceAtLeast(0))
+        dao.replaceBookWordsTransaction(
+            bookId = bookId,
+            words = updatedWords,
+            lastWordIndex = clampedLastWord,
+            subtitle = updatedSubtitle
+        )
+        dao.getWordsForBook(bookId)
+    }
+
     suspend fun extractPdfFromUri(uri: Uri): PdfExtractionResult =
         PdfTextExtractor.extractFromUri(context, uri)
 

@@ -212,6 +212,14 @@ class AudioSyncEngine(
         }
     }
 
+    fun updateWordsPreservingPlayback(newWords: List<SyncedWordEntity>) {
+        this.words = newWords
+        if (newWords.isEmpty()) return
+        val currentPos = _state.value.currentPositionMs
+        val refreshedWordIdx = findWordIndexForPosition(currentPos)
+        _state.value = _state.value.copy(activeWordIndex = refreshedWordIdx)
+    }
+
     private fun seekExact(mp: MediaPlayer, positionMs: Long) {
         val safePos = positionMs.coerceAtLeast(0L)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

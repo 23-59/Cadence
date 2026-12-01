@@ -279,7 +279,7 @@
     <string name="import_pick_pdf">Pick PDF</string>
     <string name="import_pick_txt">Pick .txt</string>
     <string name="import_pick_audio">Select Audio Track</string>
-    <string name="import_audio_formats">MP3, M4A, WAV, OGG, AAC • up to 19 MB</string>
+    <string name="import_audio_formats">MP3, M4A, WAV, OGG, AAC • Long audio supported</string>
     <string name="import_change_audio">Replace</string>
     <string name="import_book_title_label">Volume Title</string>
     <string name="import_author_label">Author or Narrator</string>
@@ -301,6 +301,7 @@
     <string name="import_status_preparing">Inspecting media…</string>
     <string name="import_status_uploading">Sending to Gemini…</string>
     <string name="import_status_transcribing">Syncing word timestamps…</string>
+    <string name="import_status_transcribing_progress">Syncing part %1$s of %2$s…</string>
     <string name="import_status_saving">Binding volume…</string>
 
     <!-- Vault / Saved Screen -->
@@ -447,8 +448,8 @@
     <string name="gemini_error_network">Network error while contacting Gemini API.</string>
     <string name="gemini_error_test_failed">Gemini API key verification failed.</string>
     <string name="gemini_error_audio_unreadable">Selected audio file could not be read.</string>
-    <string name="gemini_error_audio_too_large">Audio file exceeds the 19 MB inline limit. Please trim or compress to a shorter clip.</string>
-    <string name="gemini_error_transcription_timeout">Gemini transcription timed out after 60 seconds. Try a shorter audio clip.</string>
+    <string name="gemini_error_audio_too_large">Audio file exceeds the supported upload limit or could not be processed.</string>
+    <string name="gemini_error_transcription_timeout">Gemini transcription timed out. Check your connection or try another model in AI Settings.</string>
     <string name="gemini_error_transcription_failed">Gemini transcription failed.</string>
     <string name="gemini_error_pdf_unreadable">Selected PDF file could not be read.</string>
     <string name="gemini_error_pdf_too_large">PDF file exceeds the 19 MB inline limit for Gemini Vision OCR.</string>
@@ -472,7 +473,7 @@
     <string name="reader_error_explanation_timeout">Explanation timed out after 60 seconds.</string>
     <string name="reader_error_explain_failed">Gemini could not explain this passage.</string>
     <string name="reader_error_attach_audio_failed">Failed to sync audio with text.</string>
-    <string name="reader_error_attach_audio_timeout">Audio alignment timed out after 60 seconds. Please try a shorter clip.</string>
+    <string name="reader_error_attach_audio_timeout">Audio alignment timed out. Check your connection and try again.</string>
     <string name="reader_error_attach_audio_generic">Audio alignment failed. Please try again.</string>
     <string name="reader_error_ai_empty_response">Gemini returned an empty response.</string>
     <string name="reader_error_ai_timeout">Gemini response timed out after 60 seconds. Please try again.</string>
@@ -499,7 +500,7 @@
     <string name="import_error_select_audio_first">Please select an audio track first.</string>
     <string name="import_error_missing_text_for_sync">Please import a PDF/.txt file or paste text to align with your audio.</string>
     <string name="import_error_transcription_failed">Audio transcription failed.</string>
-    <string name="import_error_transcription_timeout">Transcription timed out after 60 seconds. Try a shorter clip.</string>
+    <string name="import_error_transcription_timeout">Transcription timed out. Check your connection and try again.</string>
     <string name="import_error_transcription_generic">Transcription failed. Please try again.</string>
     <string name="pdf_error_open">Could not open the selected PDF file.</string>
     <string name="pdf_error_encrypted">This PDF is password-protected and cannot be read.</string>
@@ -556,4 +557,25 @@
     <string name="audio_sync_retranscribe_confirm_cta">Confirm Re-transcribe</string>
     <string name="reader_audio_sync_missing_file">Attached audio file was not found. Pick an audio file to continue.</string>
     <string name="reader_snackbar_audio_retranscribed">Audio re-transcribed and synced word-by-word!</string>
+
+    <!-- High-Accuracy Transcription Audit, Hints & Inline Editing -->
+    <string name="import_status_auditing">Auditing transcript against audio…</string>
+    <string name="import_status_auditing_progress">Auditing accuracy (part %1$s of %2$s)…</string>
+    <string name="accuracy_hints_title">Accuracy &amp; Glossary Hints</string>
+    <string name="accuracy_hints_subtitle">Optional spoken language &amp; custom spellings</string>
+    <string name="accuracy_hints_language_label">Spoken Language</string>
+    <string name="accuracy_lang_auto">Auto</string>
+    <string name="accuracy_lang_english">English</string>
+    <string name="accuracy_lang_persian">Persian</string>
+    <string name="accuracy_lang_bilingual">EN + FA</string>
+    <string name="accuracy_hints_glossary_label">Names, Glossary &amp; Technical Terms</string>
+    <string name="accuracy_hints_glossary_placeholder">e.g. Cadence, Shahnameh, Hafez, Ktor</string>
+    <string name="accuracy_hints_glossary_helper">Comma-separated spellings prioritized verbatim during the two-pass audio audit.</string>
+    <string name="popover_edit">Edit</string>
+    <string name="popover_edit_title">Edit Transcript Word(s)</string>
+    <string name="popover_edit_placeholder">Enter corrected word or phrase</string>
+    <string name="popover_edit_play_clip">Play Clip</string>
+    <string name="popover_edit_stop_clip">Stop Clip</string>
+    <string name="popover_edit_save">Save</string>
+    <string name="reader_snackbar_words_updated">Transcript updated and synced!</string>
 </resources>

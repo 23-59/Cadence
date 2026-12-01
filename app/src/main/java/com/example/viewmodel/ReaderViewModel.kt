@@ -30,6 +30,7 @@ import com.example.data.repository.CadenceRepository
 import com.example.network.GeminiApiKeyMissingException
 import com.example.network.GeminiConnectionTestState
 import com.example.network.GeminiTranscriptionClient
+import com.example.network.TranscriptionHints
 import com.example.network.TranscriptionStage
 import com.example.ui.theme.containsPersianOrArabic
 import com.example.util.UiText
@@ -83,7 +84,9 @@ sealed interface AttachAudioState {
     data object Idle : AttachAudioState
     data class Running(
         val stage: TranscriptionStage,
-        val mode: AudioSyncActionMode = AudioSyncActionMode.RESYNC_EXISTING_TEXT
+        val mode: AudioSyncActionMode = AudioSyncActionMode.RESYNC_EXISTING_TEXT,
+        val completedChunks: Int = 0,
+        val totalChunks: Int = 0
     ) : AttachAudioState
     data class Error(
         val message: UiText,
@@ -128,6 +131,7 @@ data class WordPopoverState(
     val selectedText: String = anchorWord.text,
     val sentence: String,
     val startTimestampMs: Long = anchorWord.startMs,
+    val endTimestampMs: Long = anchorWord.endMs,
     val wordCount: Int = 1,
     val isFullSentenceSelected: Boolean = false,
     val isParagraphSelected: Boolean = false,
@@ -174,6 +178,7 @@ class ReaderViewModel(
     val geminiConnectionTestState: StateFlow<GeminiConnectionTestState> = _geminiConnectionTestState.asStateFlow()
     val ttsCatalogState: StateFlow<TtsCatalogState> = playbackController.ttsCatalogState
     val isSpeakingPreview: StateFlow<Boolean> = playbackController.isSpeakingPreview
+    val isPreviewingClip: StateFlow<Boolean> = playbackController.isPreviewingClip
     val persianTtsUnavailablePrompt: StateFlow<Boolean> = playbackController.persianTtsUnavailablePrompt
 
     private var aiJob: Job? = null
@@ -511,6 +516,7 @@ class ReaderViewModel(
             selectedText = selectedText,
             sentence = sentence,
             startTimestampMs = selectedSlice.firstOrNull()?.startMs ?: anchor.startMs,
+            endTimestampMs = selectedSlice.lastOrNull()?.endMs ?: anchor.endMs,
             wordCount = (safeEnd - safeStart + 1).coerceAtLeast(1),
             isFullSentenceSelected = safeStart == sStart && safeEnd == sEnd && sEnd > sStart,
             isParagraphSelected = safeStart == pStart && safeEnd == pEnd && pEnd > pStart,
@@ -518,7 +524,52 @@ class ReaderViewModel(
         )
     }
 
+    fun playSelectionAudioPreview() {
+        val popover = _wordPopover.value ?: return
+        val book = uiState.value.book ?: return
+        if (!book.hasAudio) return
+        if (playbackController.isPreviewingClip.value) {
+            playbackController.stopWordClipPreview()
+        } else {
+            playbackController.previewWordClip(
+                audioFilePath = book.audioFilePath,
+                startMs = popover.startTimestampMs,
+                endMs = popover.endTimestampMs
+            )
+        }
+    }
+
+    fun stopSelectionAudioPreview() {
+        playbackController.stopWordClipPreview()
+    }
+
+    fun editSelectedWords(editedText: String) {
+        val popover = _wordPopover.value ?: return
+        val book = uiState.value.book ?: return
+        val trimmed = editedText.trim()
+        if (trimmed.isEmpty()) return
+
+        playbackController.stopWordClipPreview()
+        popoverAiJob?.cancel()
+        viewModelScope.launch {
+            val prefs = preferences.preferencesFlow.first()
+            val updatedWords = repository.updateWordRangeText(
+                bookId = book.id,
+                startWordIndex = popover.startWordIndex,
+                endWordIndex = popover.endWordIndex,
+                editedText = trimmed,
+                language = prefs.appLanguage
+            )
+            if (updatedWords != null) {
+                playbackController.refreshActiveBookWords(book.id, updatedWords)
+                dismissWordPopover()
+                _snackbar.value = UiText.Res(R.string.reader_snackbar_words_updated)
+            }
+        }
+    }
+
     fun dismissWordPopover() {
+        playbackController.stopWordClipPreview()
         popoverAiJob?.cancel()
         _wordPopover.value = null
     }
@@ -659,16 +710,21 @@ class ReaderViewModel(
         )
     }
 
-    fun retranscribeBookFromAudio(newAudioUri: Uri? = null) {
+    fun retranscribeBookFromAudio(
+        newAudioUri: Uri? = null,
+        hints: TranscriptionHints = TranscriptionHints()
+    ) {
         runAudioSyncOrTranscribe(
             mode = AudioSyncActionMode.RETRANSCRIBE_AUDIO,
-            newAudioUri = newAudioUri
+            newAudioUri = newAudioUri,
+            hints = hints
         )
     }
 
     private fun runAudioSyncOrTranscribe(
         mode: AudioSyncActionMode,
-        newAudioUri: Uri?
+        newAudioUri: Uri?,
+        hints: TranscriptionHints = TranscriptionHints()
     ) {
         if (_attachAudioState.value is AttachAudioState.Running) return
         viewModelScope.launch {
@@ -726,9 +782,31 @@ class ReaderViewModel(
                     durationMs = audioMeta.durationMs,
                     apiKey = prefs.geminiApiKey,
                     model = prefs.geminiModel,
+                    hints = hints,
                     onStage = { stage ->
-                        _attachAudioState.value = AttachAudioState.Running(stage, mode)
-                    }
+                        val prev = _attachAudioState.value as? AttachAudioState.Running
+                        val keepChunks = stage == TranscriptionStage.TRANSCRIBING ||
+                            stage == TranscriptionStage.AUDITING
+                        _attachAudioState.value = AttachAudioState.Running(
+                            stage = stage,
+                            mode = mode,
+                            completedChunks = if (keepChunks) {
+                                prev?.completedChunks ?: 0
+                            } else 0,
+                            totalChunks = if (keepChunks) {
+                                prev?.totalChunks ?: 0
+                            } else 0
+                        )
+                    },
+                    onProgress = { completed, total ->
+                        _attachAudioState.value = AttachAudioState.Running(
+                            stage = TranscriptionStage.TRANSCRIBING,
+                            mode = mode,
+                            completedChunks = completed,
+                            totalChunks = total
+                        )
+                    },
+                    cacheDir = appContext.cacheDir
                 )
 
                 result.fold(
@@ -1719,6 +1797,7 @@ class ReaderViewModel(
 
     override fun onCleared() {
         // Persist latest reading word position and finalize active silent reading session.
+        playbackController.stopWordClipPreview()
         isReaderForeground = false
         silentTickerJob?.cancel()
         finalizeSilentElapsedAndFlush(resetAfter = true)

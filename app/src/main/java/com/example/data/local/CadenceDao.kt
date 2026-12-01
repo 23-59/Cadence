@@ -155,6 +155,41 @@ interface CadenceDao {
         )
     }
 
+    @Query(
+        """
+        UPDATE books
+        SET subtitle = :subtitle,
+            wordCount = :wordCount,
+            lastWordIndex = :lastWordIndex
+        WHERE id = :bookId
+        """
+    )
+    suspend fun updateBookWordCountAndPosition(
+        bookId: Long,
+        subtitle: String,
+        wordCount: Int,
+        lastWordIndex: Int
+    )
+
+    @Transaction
+    suspend fun replaceBookWordsTransaction(
+        bookId: Long,
+        words: List<SyncedWordEntity>,
+        lastWordIndex: Int,
+        subtitle: String
+    ) {
+        deleteWordsForBook(bookId)
+        if (words.isNotEmpty()) {
+            insertWords(words.map { it.copy(id = 0L, bookId = bookId) })
+        }
+        updateBookWordCountAndPosition(
+            bookId = bookId,
+            subtitle = subtitle,
+            wordCount = words.size,
+            lastWordIndex = lastWordIndex
+        )
+    }
+
     @Query("DELETE FROM books WHERE sourceType = 'STARTER'")
     suspend fun deleteStarterBooks()
 

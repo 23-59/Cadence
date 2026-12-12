@@ -20,6 +20,7 @@ import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.AppThemePalette
 import com.example.data.preferences.CustomVoiceProfile
 import com.example.data.preferences.GeminiModelOption
+import com.example.data.preferences.GeminiTtsStyleOption
 import com.example.data.preferences.ReaderHighlightStyle
 import com.example.data.preferences.ReaderHighlightTheme
 import com.example.data.preferences.ReaderThemeMode
@@ -39,6 +40,7 @@ import com.example.ui.theme.containsPersianOrArabic
 import com.example.util.UiText
 import com.example.util.resolveLocale
 import com.example.util.toUiText
+import com.example.util.uiTextOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -59,7 +61,8 @@ data class ReaderParagraph(
     val paragraphIndex: Int,
     val words: List<SyncedWordEntity>,
     val startWordIndex: Int,
-    val endWordIndex: Int
+    val endWordIndex: Int,
+    val speakerLabel: String? = null
 )
 
 enum class SleepTimerOption(val minutes: Int?) {
@@ -185,6 +188,7 @@ class ReaderViewModel(
     val geminiConnectionTestState: StateFlow<GeminiConnectionTestState> = _geminiConnectionTestState.asStateFlow()
     val ttsCatalogState: StateFlow<TtsCatalogState> = playbackController.ttsCatalogState
     val isSpeakingPreview: StateFlow<Boolean> = playbackController.isSpeakingPreview
+    val geminiPreviewingVoiceName: StateFlow<String?> = playbackController.geminiPreviewingVoiceName
     val isPreviewingClip: StateFlow<Boolean> = playbackController.isPreviewingClip
     val persianTtsUnavailablePrompt: StateFlow<Boolean> = playbackController.persianTtsUnavailablePrompt
 
@@ -1329,6 +1333,10 @@ class ReaderViewModel(
             _snackbar.value = UiText.Res(R.string.reader_error_no_readable_text)
             return
         }
+        if (current.preferences.useGeminiTts && current.preferences.geminiApiKey.isBlank()) {
+            _snackbar.value = UiText.Res(R.string.ai_api_key_missing_error)
+            return
+        }
         val targetWord = startWordIndex ?: if (book.hasAudio || current.playback.isSpeechMode) {
             current.playback.activeWordIndex
         } else {
@@ -1346,12 +1354,55 @@ class ReaderViewModel(
         val current = uiState.value
         val book = current.book ?: return
         if (useSpeech && book.isTtsDisabled) return
+        if (useSpeech && current.preferences.useGeminiTts && current.preferences.geminiApiKey.isBlank()) {
+            _snackbar.value = UiText.Res(R.string.ai_api_key_missing_error)
+            return
+        }
         playbackController.setUseSpeechSynthesis(
             book = book,
             words = current.words,
             useSpeech = useSpeech,
             playbackSpeed = current.preferences.playbackSpeed
         )
+    }
+
+    fun setUseGeminiTts(enabled: Boolean) {
+        viewModelScope.launch { preferences.setUseGeminiTts(enabled) }
+    }
+
+    fun selectGeminiTtsVoice(voiceName: String) {
+        viewModelScope.launch { preferences.setGeminiTtsVoiceName(voiceName) }
+    }
+
+    fun selectGeminiTtsStyle(style: GeminiTtsStyleOption) {
+        viewModelScope.launch { preferences.setGeminiTtsStyle(style) }
+    }
+
+    fun previewGeminiVoice(
+        sampleText: String,
+        voiceName: String,
+        style: GeminiTtsStyleOption
+    ) {
+        val current = uiState.value
+        if (current.preferences.geminiApiKey.isBlank()) {
+            _snackbar.value = UiText.Res(R.string.ai_api_key_missing_error)
+            return
+        }
+        playbackController.previewGeminiVoice(
+            sampleText = sampleText,
+            voiceName = voiceName,
+            style = style
+        )
+    }
+
+    fun renameSpeakerLabel(oldLabel: String, newLabel: String) {
+        val trimmedOld = oldLabel.trim()
+        val trimmedNew = newLabel.trim()
+        if (trimmedOld.isEmpty() || trimmedNew.isEmpty() || trimmedOld == trimmedNew) return
+        viewModelScope.launch {
+            repository.renameSpeakerLabel(bookId, trimmedOld, trimmedNew)
+            _snackbar.value = uiTextOf(R.string.speaker_renamed_snackbar, trimmedNew)
+        }
     }
 
     fun selectTtsEngine(enginePackage: String) {
@@ -1831,7 +1882,8 @@ class ReaderViewModel(
                     paragraphIndex = pIdx,
                     words = pWords,
                     startWordIndex = pWords.first().wordIndex,
-                    endWordIndex = pWords.last().wordIndex
+                    endWordIndex = pWords.last().wordIndex,
+                    speakerLabel = pWords.firstOrNull { !it.speakerLabel.isNullOrBlank() }?.speakerLabel
                 )
             }
     }

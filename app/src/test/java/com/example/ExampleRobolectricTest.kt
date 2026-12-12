@@ -91,4 +91,105 @@ class ExampleRobolectricTest {
             if (it == Configuration.ORIENTATION_UNDEFINED) Configuration.ORIENTATION_PORTRAIT else it
         })
     }
+
+    @Test
+    fun `gemini transcribe interactions body targets gemini-3_5-transcribe with timestamps and speaker diarization`() {
+        val client = com.example.network.GeminiTranscriptionClient()
+        val audioPart = org.json.JSONObject().apply {
+            put("type", "audio")
+            put("data", "AAAA")
+            put("mime_type", "audio/wav")
+        }
+        val body = client.buildInteractionsTranscriptionBody(
+            audioPart = audioPart,
+            hints = com.example.network.TranscriptionHints(
+                languageHint = com.example.network.TranscriptionLanguageHint.PERSIAN,
+                customGlossary = "Cadence, فردوسی"
+            )
+        )
+
+        assertEquals("gemini-3.5-transcribe", body.getString("model"))
+        val txConfig = body.getJSONObject("generation_config").getJSONObject("transcription_config")
+        val mode = txConfig.getJSONObject("mode")
+        assertEquals("verbatim", mode.getString("type"))
+        assertEquals("word", mode.getJSONArray("timestamp_granularities").getString(0))
+        assertEquals("speaker", mode.getString("diarization_mode"))
+        assertEquals("fa-IR", txConfig.getJSONArray("language_codes").getString(0))
+        assertEquals(
+            listOf("Cadence", "فردوسی"),
+            listOf(
+                txConfig.getJSONArray("custom_vocabulary").getString(0),
+                txConfig.getJSONArray("custom_vocabulary").getString(1)
+            )
+        )
+    }
+
+    @Test
+    fun `gemini transcribe interactions response extracts word timestamps speaker labels and breaks turns`() {
+        val client = com.example.network.GeminiTranscriptionClient()
+        val rawJson = """
+            {
+              "outputs": [
+                {
+                  "type": "text",
+                  "text": "Welcome cadence. How are you?",
+                  "annotations": [
+                    {"word_info": {"text": "Welcome", "start_offset": "0.150s", "end_offset": "0.520s", "speaker": "spk:0"}},
+                    {"word_info": {"text": "cadence.", "start_offset": "540ms", "end_offset": "980ms", "speaker": "spk:0"}},
+                    {"word_info": {"text": "How", "start_offset": 1.25, "end_offset": 1.50, "speaker": "spk:1"}},
+                    {"word_info": {"text": "are", "start_offset": "1.520s", "end_offset": "1.700s", "speaker": "spk:1"}},
+                    {"word_info": {"text": "you?", "start_offset": "1.720s", "end_offset": "2.050s", "speaker": "spk:1"}}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = client.parseInteractionsTranscriptionJson(
+            rawJson = rawJson,
+            chunkDurationMs = 3_000L,
+            hints = com.example.network.TranscriptionHints(customGlossary = "Cadence"),
+            allowEmpty = false
+        )
+
+        assertEquals(listOf("Welcome", "Cadence.", "How", "are", "you?"), parsed.words.map { it.text })
+        assertEquals(
+            listOf("Speaker 1", "Speaker 1", "Speaker 2", "Speaker 2", "Speaker 2"),
+            parsed.words.map { it.speakerLabel }
+        )
+        assertEquals(listOf(0, 0, 1, 1, 1), parsed.words.map { it.paragraphIndex })
+        assertEquals(150L, parsed.words[0].startMs)
+        assertEquals(1_250L, parsed.words[2].startMs)
+    }
+
+    @Test
+    fun `gemini tts response parser decodes raw pcm into playable wav`() {
+        val client = com.example.network.GeminiTranscriptionClient()
+        val rawPcm = ByteArray(1200) { (it and 0x1F).toByte() }
+        val base64Pcm = android.util.Base64.encodeToString(rawPcm, android.util.Base64.NO_WRAP)
+        val rawJson = """
+            {
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      {
+                        "inlineData": {
+                          "mimeType": "audio/L16;rate=24000",
+                          "data": "$base64Pcm"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val wav = client.parseGeminiTtsAudioResponse(rawJson)
+        assertEquals(44 + rawPcm.size, wav.size)
+        assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
+        assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
+    }
 }
+

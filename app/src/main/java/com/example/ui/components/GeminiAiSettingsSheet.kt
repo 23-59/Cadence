@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NetworkCheck
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
@@ -92,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.preferences.GeminiModelOption
+import com.example.data.preferences.GeminiPipelineModels
 import com.example.network.GeminiConnectionTestState
 import com.example.ui.theme.LocalActiveLocale
 import com.example.ui.theme.LocalAppThemeSpec
@@ -697,7 +699,55 @@ fun GeminiAiSettingsSheet(
                 }
             }
 
-            // 3. Low-Cost Gemini Engine Selector Deck (Hydrogen & Flash-Lite only)
+            // 2b. Automatic Pipeline Model Routing Overview
+            FrostedGlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                style = FrostedGlassDefaults.card(accentBorderTint = themeSpec.secondary.copy(alpha = 0.45f)),
+                useLocalHaze = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai_pipeline_routing_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 15.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.ai_pipeline_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    PipelineRouteRow(
+                        icon = Icons.Rounded.GraphicEq,
+                        title = stringResource(R.string.ai_pipeline_transcribe_title),
+                        subtitle = stringResource(R.string.ai_pipeline_transcribe_desc),
+                        modelBadge = GeminiPipelineModels.TRANSCRIBE_PRIMARY,
+                        accent = themeSpec.primary
+                    )
+
+                    PipelineRouteRow(
+                        icon = Icons.Rounded.RecordVoiceOver,
+                        title = stringResource(R.string.ai_pipeline_tts_title),
+                        subtitle = stringResource(R.string.ai_pipeline_tts_desc),
+                        modelBadge = GeminiPipelineModels.FLASH_TTS,
+                        accent = themeSpec.secondary
+                    )
+
+                    PipelineRouteRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = stringResource(R.string.ai_pipeline_companion_title),
+                        subtitle = stringResource(R.string.ai_pipeline_companion_desc),
+                        modelBadge = currentModel.localizedShortName(),
+                        accent = themeSpec.tertiary
+                    )
+                }
+            }
+
+            // 3. Gemini Engine Selector Deck
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -921,6 +971,71 @@ fun GeminiAiSettingsSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PipelineRouteRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    modelBadge: String,
+    accent: Color
+) {
+    val themeSpec = LocalAppThemeSpec.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(themeSpec.innerSurface)
+            .border(1.dp, themeSpec.innerBorder, RoundedCornerShape(14.dp))
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(18.dp)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Surface(
+            shape = CircleShape,
+            color = accent.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+        ) {
+            Text(
+                text = modelBadge,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp
+                ),
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            )
         }
     }
 }

@@ -24,11 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +73,9 @@ import com.example.R
 import com.example.audio.SystemVoiceInfo
 import com.example.audio.TtsCatalogState
 import com.example.data.preferences.CustomVoiceProfile
+import com.example.data.preferences.GeminiFlashTtsVoices
+import com.example.data.preferences.GeminiTtsStyleOption
+import com.example.data.preferences.GeminiTtsVoicePreset
 import com.example.data.preferences.UserPreferences
 import com.example.ui.theme.LocalActiveLocale
 import com.example.ui.theme.LocalAppThemeSpec
@@ -100,7 +106,14 @@ fun SpeechVoiceSheet(
     onPreviewVoice: (sampleText: String, enginePackage: String, voiceName: String, pitch: Float, speedMultiplier: Float) -> Unit,
     onStopPreview: () -> Unit,
     onDismiss: () -> Unit,
-    showPlaybackControls: Boolean = true
+    showPlaybackControls: Boolean = true,
+    isBuffering: Boolean = false,
+    geminiPreviewingVoiceName: String? = null,
+    onSelectUseGeminiTts: (Boolean) -> Unit = {},
+    onSelectGeminiVoice: (String) -> Unit = {},
+    onSelectGeminiStyle: (GeminiTtsStyleOption) -> Unit = {},
+    onPreviewGeminiVoice: (sampleText: String, voiceName: String, style: GeminiTtsStyleOption) -> Unit = { _, _, _ -> },
+    onOpenAiSettings: () -> Unit = {}
 ) {
     val activeSpec = LocalAppThemeSpec.current
     val activeLocale = LocalActiveLocale.current
@@ -211,7 +224,41 @@ fun SpeechVoiceSheet(
                 }
             }
 
-            if (isPersianText && catalogState.isReady && !catalogState.isPersianSupported) {
+            // Voice Engine Switcher: Gemini 3.8 Flash TTS vs Device Voices
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.speech_mode_section_title),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(activeSpec.innerSurface)
+                        .border(1.dp, activeSpec.innerBorder, CircleShape)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SourceSegmentPill(
+                        label = stringResource(R.string.speech_mode_gemini_ai),
+                        selected = preferences.useGeminiTts,
+                        accentColor = activeSpec.primary,
+                        onClick = { onSelectUseGeminiTts(true) },
+                        testTag = "speech_mode_gemini_ai",
+                        modifier = Modifier.weight(1f)
+                    )
+                    SourceSegmentPill(
+                        label = stringResource(R.string.speech_mode_system),
+                        selected = !preferences.useGeminiTts,
+                        accentColor = activeSpec.secondary,
+                        onClick = { onSelectUseGeminiTts(false) },
+                        testTag = "speech_mode_system",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            if (!preferences.useGeminiTts && isPersianText && catalogState.isReady && !catalogState.isPersianSupported) {
                 val warnColor = Color(0xFFF59E0B)
                 FrostedGlassSurface(
                     shape = RoundedCornerShape(18.dp),
@@ -244,33 +291,35 @@ fun SpeechVoiceSheet(
                 }
             }
 
-            catalogState.errorMessage?.let { catalogErr ->
-                FrostedGlassSurface(
-                    shape = RoundedCornerShape(18.dp),
-                    style = FrostedGlassDefaults.errorCard(),
-                    useLocalHaze = false,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("speech_catalog_error_banner")
-                ) {
-                    Row(
+            if (!preferences.useGeminiTts) {
+                catalogState.errorMessage?.let { catalogErr ->
+                    FrostedGlassSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        style = FrostedGlassDefaults.errorCard(),
+                        useLocalHaze = false,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .testTag("speech_catalog_error_banner")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = catalogErr.asString(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = catalogErr.asString(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
@@ -326,17 +375,28 @@ fun SpeechVoiceSheet(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (isSpeechMode && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        if (isSpeechMode && isBuffering) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isSpeechMode && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = stringResource(
-                                if (isSpeechMode && isPlaying) R.string.speech_pause_action
-                                else R.string.speech_listen_action
+                                when {
+                                    isSpeechMode && isBuffering -> R.string.speech_gemini_buffering
+                                    isSpeechMode && isPlaying -> R.string.speech_pause_action
+                                    else -> R.string.speech_listen_action
+                                }
                             ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
@@ -347,6 +407,142 @@ fun SpeechVoiceSheet(
             }
             }
 
+            if (preferences.useGeminiTts) {
+                if (preferences.geminiApiKey.isBlank()) {
+                    val warnColor = Color(0xFFF59E0B)
+                    FrostedGlassSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        style = FrostedGlassDefaults.card(accentBorderTint = warnColor),
+                        useLocalHaze = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("speech_gemini_key_missing_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Key,
+                                    contentDescription = null,
+                                    tint = warnColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.speech_gemini_key_required_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.speech_gemini_key_required_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = activeSpec.primary.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, activeSpec.primary.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onOpenAiSettings)
+                                    .testTag("speech_gemini_open_ai_settings")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = activeSpec.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.speech_gemini_open_ai_settings),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = activeSpec.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Gemini 3.8 Flash TTS Narration Style Chips
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.speech_gemini_style_title),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GeminiTtsStyleOption.entries.forEach { style ->
+                            EngineChip(
+                                label = style.localizedLabel(),
+                                selected = preferences.geminiTtsStyle == style,
+                                accentColor = activeSpec.secondary,
+                                onClick = { onSelectGeminiStyle(style) },
+                                testTag = "speech_gemini_style_${style.storageKey}"
+                            )
+                        }
+                    }
+                }
+
+                // Gemini Studio Voice Cards
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.speech_gemini_voices_title),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    GeminiFlashTtsVoices.forEach { preset ->
+                        val isSelected = preferences.geminiTtsVoiceName == preset.voiceName
+                        val isPreviewing = isSpeakingPreview &&
+                            (activePreviewKey == "gemini_${preset.voiceName}" ||
+                                geminiPreviewingVoiceName == preset.voiceName)
+                        SystemVoiceRowCard(
+                            title = preset.voiceName,
+                            subtitle = stringResource(
+                                if (preset.isWarmTone) R.string.speech_gemini_voice_warm
+                                else R.string.speech_gemini_voice_crisp
+                            ),
+                            badge = stringResource(R.string.speech_mode_gemini_ai),
+                            selected = isSelected,
+                            isPreviewing = isPreviewing,
+                            onSelect = { onSelectGeminiVoice(preset.voiceName) },
+                            onTogglePreview = {
+                                if (isPreviewing) {
+                                    onStopPreview()
+                                    activePreviewKey = null
+                                } else {
+                                    activePreviewKey = "gemini_${preset.voiceName}"
+                                    onPreviewGeminiVoice(
+                                        samplePreviewText,
+                                        preset.voiceName,
+                                        preferences.geminiTtsStyle
+                                    )
+                                }
+                            },
+                            testTag = "speech_gemini_voice_${preset.voiceName}"
+                        )
+                    }
+                }
+            } else {
             // Speech Synthesis Engine Picker
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -789,8 +985,17 @@ fun SpeechVoiceSheet(
                     )
                 }
             }
+            }
         }
     }
+}
+
+@Composable
+private fun GeminiTtsStyleOption.localizedLabel(): String = when (this) {
+    GeminiTtsStyleOption.NATURAL -> stringResource(R.string.speech_gemini_style_natural)
+    GeminiTtsStyleOption.CALM -> stringResource(R.string.speech_gemini_style_calm)
+    GeminiTtsStyleOption.EXPRESSIVE -> stringResource(R.string.speech_gemini_style_expressive)
+    GeminiTtsStyleOption.STUDY -> stringResource(R.string.speech_gemini_style_study)
 }
 
 @Composable

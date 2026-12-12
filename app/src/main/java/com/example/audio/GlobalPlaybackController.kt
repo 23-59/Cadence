@@ -101,8 +101,33 @@ class GlobalPlaybackController(
         }
     )
 
+    private val geminiTtsEngine = GeminiTtsEngine(
+        appContext = context.applicationContext,
+        scope = controllerScope,
+        onBookFinished = {
+            if (_sleepTimer.value.option == SleepTimerOption.END_OF_BOOK) {
+                cancelSleepTimer()
+                _sleepNotice.value = UiText.Res(R.string.sleep_timer_finished_notice)
+            }
+            finalizePlayingElapsedAndFlush(resetAfter = true)
+            persistCurrentProgress()
+        }
+    )
+
+    private val _useGeminiTts = MutableStateFlow(false)
+
     val ttsCatalogState: StateFlow<TtsCatalogState> = ttsEngine.catalogState
-    val isSpeakingPreview: StateFlow<Boolean> = ttsEngine.isSpeakingPreview
+    val isSpeakingPreview: StateFlow<Boolean> = combine(
+        ttsEngine.isSpeakingPreview,
+        geminiTtsEngine.isSpeakingPreview
+    ) { systemSpeaking, geminiSpeaking ->
+        systemSpeaking || geminiSpeaking
+    }.stateIn(
+        scope = controllerScope,
+        started = SharingStarted.Eagerly,
+        initialValue = false
+    )
+    val geminiPreviewingVoiceName: StateFlow<String?> = geminiTtsEngine.previewingVoiceName
     val persianTtsUnavailablePrompt: StateFlow<Boolean> = _persianTtsUnavailablePrompt.asStateFlow()
     val isPreviewingClip: StateFlow<Boolean> = _isPreviewingClip.asStateFlow()
 
@@ -113,19 +138,36 @@ class GlobalPlaybackController(
     private val combinedPlaybackFlow = combine(
         engine.state,
         ttsEngine.playbackState,
-        _isSpeechMode
-    ) { audioSnap, ttsSnap, speechMode ->
+        geminiTtsEngine.playbackState,
+        _isSpeechMode,
+        _useGeminiTts
+    ) { audioSnap, ttsSnap, geminiSnap, speechMode, useGeminiTts ->
         if (speechMode) {
-            PlaybackSnapshot(
-                isPlaying = ttsSnap.isPlaying,
-                currentPositionMs = ttsSnap.currentPositionMs,
-                durationMs = ttsSnap.durationMs,
-                activeWordIndex = ttsSnap.activeWordIndex,
-                playbackSpeed = ttsSnap.playbackSpeed,
-                hasAudio = false,
-                isSpeechMode = true,
-                errorMessage = ttsSnap.errorMessage
-            )
+            if (useGeminiTts) {
+                PlaybackSnapshot(
+                    isPlaying = geminiSnap.isPlaying,
+                    isBuffering = geminiSnap.isBuffering,
+                    currentPositionMs = geminiSnap.currentPositionMs,
+                    durationMs = geminiSnap.durationMs,
+                    activeWordIndex = geminiSnap.activeWordIndex,
+                    playbackSpeed = geminiSnap.playbackSpeed,
+                    hasAudio = false,
+                    isSpeechMode = true,
+                    errorMessage = geminiSnap.errorMessage
+                )
+            } else {
+                PlaybackSnapshot(
+                    isPlaying = ttsSnap.isPlaying,
+                    isBuffering = false,
+                    currentPositionMs = ttsSnap.currentPositionMs,
+                    durationMs = ttsSnap.durationMs,
+                    activeWordIndex = ttsSnap.activeWordIndex,
+                    playbackSpeed = ttsSnap.playbackSpeed,
+                    hasAudio = false,
+                    isSpeechMode = true,
+                    errorMessage = ttsSnap.errorMessage
+                )
+            }
         } else {
             audioSnap
         }
@@ -155,8 +197,14 @@ class GlobalPlaybackController(
     init {
         controllerScope.launch {
             preferences.preferencesFlow.collect { prefs ->
+                val engineModeChanged = latestPrefs.useGeminiTts != prefs.useGeminiTts
                 latestPrefs = prefs
-                applyTtsConfigFromPrefs(prefs, restartIfPlaying = _isSpeechMode.value)
+                _useGeminiTts.value = prefs.useGeminiTts
+                applyTtsConfigFromPrefs(
+                    prefs = prefs,
+                    restartIfPlaying = _isSpeechMode.value,
+                    engineModeChanged = engineModeChanged
+                )
             }
         }
 
@@ -175,7 +223,7 @@ class GlobalPlaybackController(
 
         controllerScope.launch {
             ttsEngine.playbackState.collect { ttsSnap ->
-                if (ttsSnap.isPersianUnavailableError) {
+                if (!latestPrefs.useGeminiTts && ttsSnap.isPersianUnavailableError) {
                     ttsEngine.clearError()
                     if (_isSpeechMode.value) {
                         _isSpeechMode.value = false
@@ -189,7 +237,11 @@ class GlobalPlaybackController(
         }
     }
 
-    private fun applyTtsConfigFromPrefs(prefs: UserPreferences, restartIfPlaying: Boolean) {
+    private fun applyTtsConfigFromPrefs(
+        prefs: UserPreferences,
+        restartIfPlaying: Boolean,
+        engineModeChanged: Boolean = false
+    ) {
         val custom = prefs.activeCustomVoice
         val enginePkg = custom?.enginePackage?.ifBlank { prefs.ttsEnginePackage } ?: prefs.ttsEnginePackage
         val voiceName = custom?.baseVoiceName ?: prefs.ttsVoiceName
@@ -203,8 +255,48 @@ class GlobalPlaybackController(
             pitch = pitch,
             effectiveRate = effectiveRate,
             uiSpeed = prefs.playbackSpeed,
-            restartIfPlaying = restartIfPlaying
+            restartIfPlaying = restartIfPlaying && !prefs.useGeminiTts
         )
+
+        geminiTtsEngine.updateConfig(
+            apiKey = prefs.geminiApiKey,
+            voiceName = prefs.geminiTtsVoiceName,
+            style = prefs.geminiTtsStyle,
+            playbackSpeed = prefs.playbackSpeed,
+            restartIfPlaying = restartIfPlaying && prefs.useGeminiTts
+        )
+
+        if (engineModeChanged && _isSpeechMode.value) {
+            val activeBook = _activeBook.value
+            val currentWords = _words.value
+            if (activeBook != null && currentWords.isNotEmpty()) {
+                val resumeWord = if (prefs.useGeminiTts) {
+                    ttsEngine.playbackState.value.activeWordIndex
+                } else {
+                    geminiTtsEngine.playbackState.value.activeWordIndex
+                }
+                val wasPlaying = if (prefs.useGeminiTts) {
+                    ttsEngine.playbackState.value.isPlaying
+                } else {
+                    geminiTtsEngine.playbackState.value.isPlaying || geminiTtsEngine.playbackState.value.isBuffering
+                }
+                if (prefs.useGeminiTts) {
+                    ttsEngine.releasePlayback()
+                    if (wasPlaying) {
+                        geminiTtsEngine.loadAndPlay(activeBook.id, currentWords, resumeWord, prefs.playbackSpeed)
+                    } else {
+                        geminiTtsEngine.loadPaused(activeBook.id, currentWords, resumeWord, prefs.playbackSpeed)
+                    }
+                } else {
+                    geminiTtsEngine.releasePlayback()
+                    if (wasPlaying) {
+                        ttsEngine.loadAndPlay(currentWords, resumeWord, prefs.playbackSpeed)
+                    } else {
+                        ttsEngine.loadPaused(currentWords, resumeWord, prefs.playbackSpeed)
+                    }
+                }
+            }
+        }
     }
 
     fun refreshTtsCatalog() {
@@ -218,6 +310,7 @@ class GlobalPlaybackController(
         pitch: Float,
         speedMultiplier: Float
     ) {
+        geminiTtsEngine.stopPreview()
         val catalog = ttsCatalogState.value
         val textIsPersian = containsPersianOrArabic(sampleText) ||
             _words.value.take(500).any { containsPersianOrArabic(it.text) }
@@ -243,8 +336,23 @@ class GlobalPlaybackController(
         )
     }
 
+    fun previewGeminiVoice(
+        sampleText: String,
+        voiceName: String,
+        style: com.example.data.preferences.GeminiTtsStyleOption = latestPrefs.geminiTtsStyle
+    ) {
+        ttsEngine.stopPreview()
+        geminiTtsEngine.previewVoice(
+            sampleText = sampleText,
+            voiceName = voiceName,
+            style = style,
+            apiKey = latestPrefs.geminiApiKey
+        )
+    }
+
     fun stopVoicePreview() {
         ttsEngine.stopPreview()
+        geminiTtsEngine.stopPreview()
     }
 
     fun attachOrLoadBook(
@@ -262,7 +370,11 @@ class GlobalPlaybackController(
             _activeBook.value = book
             _words.value = words
             if (explicitStartWord != null) {
-                ttsEngine.seekToWord(explicitStartWord)
+                if (latestPrefs.useGeminiTts) {
+                    geminiTtsEngine.seekToWord(explicitStartWord)
+                } else {
+                    ttsEngine.seekToWord(explicitStartWord)
+                }
                 persistCurrentProgress()
             }
             return
@@ -305,6 +417,7 @@ class GlobalPlaybackController(
         finalizePlayingElapsedAndFlush(resetAfter = true)
         persistCurrentProgress()
         ttsEngine.releasePlayback()
+        geminiTtsEngine.releasePlayback()
         _isSpeechMode.value = false
         _activeBook.value = book
         _words.value = words
@@ -330,6 +443,7 @@ class GlobalPlaybackController(
     }
 
     private fun hasActivePersianVoiceConfigured(): Boolean {
+        if (latestPrefs.useGeminiTts) return true
         val catalog = ttsCatalogState.value
         if (!catalog.isReady) return true
         if (catalog.isPersianSupported) return true
@@ -351,14 +465,19 @@ class GlobalPlaybackController(
         if (book.isTtsDisabled || words.isEmpty()) return
         val isPersianBook = containsPersianOrArabic(book.title) ||
             words.take(500).any { containsPersianOrArabic(it.text) }
-        if (isPersianBook && !hasActivePersianVoiceConfigured()) {
+        if (!latestPrefs.useGeminiTts && isPersianBook && !hasActivePersianVoiceConfigured()) {
             _persianTtsUnavailablePrompt.value = true
             return
         }
 
+        val activeEngineRunning = if (latestPrefs.useGeminiTts) {
+            geminiTtsEngine.playbackState.value.isActive
+        } else {
+            ttsEngine.playbackState.value.isActive
+        }
         val sameBookSpeechAlready = _activeBook.value?.id == book.id &&
             _isSpeechMode.value &&
-            ttsEngine.playbackState.value.isActive
+            activeEngineRunning
 
         if (sameBookSpeechAlready && startWordIndex == null) {
             togglePlayPause()
@@ -378,11 +497,22 @@ class GlobalPlaybackController(
         val maxIdx = (words.size - 1).coerceAtLeast(0)
         val startIdx = (startWordIndex ?: book.lastWordIndex).coerceIn(0, maxIdx)
         applyTtsConfigFromPrefs(latestPrefs.copy(playbackSpeed = playbackSpeed), restartIfPlaying = false)
-        ttsEngine.loadAndPlay(
-            words = words,
-            startWordIndex = startIdx,
-            uiSpeed = playbackSpeed
-        )
+        if (latestPrefs.useGeminiTts) {
+            ttsEngine.releasePlayback()
+            geminiTtsEngine.loadAndPlay(
+                bookId = book.id,
+                words = words,
+                startWordIndex = startIdx,
+                speed = playbackSpeed
+            )
+        } else {
+            geminiTtsEngine.releasePlayback()
+            ttsEngine.loadAndPlay(
+                words = words,
+                startWordIndex = startIdx,
+                uiSpeed = playbackSpeed
+            )
+        }
     }
 
     fun setUseSpeechSynthesis(
@@ -395,11 +525,16 @@ class GlobalPlaybackController(
             if (book.isTtsDisabled) return
             val isPersianBook = containsPersianOrArabic(book.title) ||
                 words.take(500).any { containsPersianOrArabic(it.text) }
-            if (isPersianBook && !hasActivePersianVoiceConfigured()) {
+            if (!latestPrefs.useGeminiTts && isPersianBook && !hasActivePersianVoiceConfigured()) {
                 _persianTtsUnavailablePrompt.value = true
                 return
             }
-            if (_activeBook.value?.id == book.id && _isSpeechMode.value && ttsEngine.playbackState.value.isActive) {
+            val alreadyActive = if (latestPrefs.useGeminiTts) {
+                geminiTtsEngine.playbackState.value.isActive
+            } else {
+                ttsEngine.playbackState.value.isActive
+            }
+            if (_activeBook.value?.id == book.id && _isSpeechMode.value && alreadyActive) {
                 return
             }
             val wasPlaying = _activeBook.value?.id == book.id && engine.state.value.isPlaying
@@ -418,22 +553,37 @@ class GlobalPlaybackController(
             _words.value = words
             lastSavedWordIndex = -1
             applyTtsConfigFromPrefs(latestPrefs.copy(playbackSpeed = playbackSpeed), restartIfPlaying = false)
-            if (wasPlaying) {
-                ttsEngine.loadAndPlay(words, currentWord, playbackSpeed)
+            if (latestPrefs.useGeminiTts) {
+                ttsEngine.releasePlayback()
+                if (wasPlaying) {
+                    geminiTtsEngine.loadAndPlay(book.id, words, currentWord, playbackSpeed)
+                } else {
+                    geminiTtsEngine.loadPaused(book.id, words, currentWord, playbackSpeed)
+                }
             } else {
-                ttsEngine.loadPaused(words, currentWord, playbackSpeed)
+                geminiTtsEngine.releasePlayback()
+                if (wasPlaying) {
+                    ttsEngine.loadAndPlay(words, currentWord, playbackSpeed)
+                } else {
+                    ttsEngine.loadPaused(words, currentWord, playbackSpeed)
+                }
             }
         } else {
             if (!book.hasAudio) return
-            val wasPlaying = _activeBook.value?.id == book.id && ttsEngine.playbackState.value.isPlaying
+            val wasPlaying = _activeBook.value?.id == book.id && (
+                if (latestPrefs.useGeminiTts) geminiTtsEngine.playbackState.value.isPlaying
+                else ttsEngine.playbackState.value.isPlaying
+            )
             val currentWord = if (_activeBook.value?.id == book.id && _isSpeechMode.value) {
-                ttsEngine.stateOrZeroWord()
+                if (latestPrefs.useGeminiTts) geminiTtsEngine.playbackState.value.activeWordIndex
+                else ttsEngine.stateOrZeroWord()
             } else {
                 book.lastWordIndex
             }
             finalizePlayingElapsedAndFlush(resetAfter = true)
             persistCurrentProgress()
             ttsEngine.releasePlayback()
+            geminiTtsEngine.releasePlayback()
 
             _isSpeechMode.value = false
             _activeBook.value = book
@@ -465,6 +615,7 @@ class GlobalPlaybackController(
         finalizePlayingElapsedAndFlush(resetAfter = true)
         engine.pause()
         ttsEngine.releasePlayback()
+        geminiTtsEngine.releasePlayback()
         _isSpeechMode.value = false
         _activeBook.value = book
         _words.value = words
@@ -570,6 +721,7 @@ class GlobalPlaybackController(
             engine.pause()
             engine.release()
             ttsEngine.releasePlayback()
+            geminiTtsEngine.releasePlayback()
             _isSpeechMode.value = false
             _activeBook.value = null
             _words.value = emptyList()
@@ -585,6 +737,7 @@ class GlobalPlaybackController(
         engine.pause()
         engine.release()
         ttsEngine.releasePlayback()
+        geminiTtsEngine.releasePlayback()
         _isSpeechMode.value = false
         _activeBook.value = null
         _words.value = emptyList()
@@ -597,9 +750,16 @@ class GlobalPlaybackController(
             finalizePlayingElapsedAndFlush(resetAfter = false)
         }
         if (_isSpeechMode.value) {
-            ttsEngine.togglePlayPause()
-            if (!ttsEngine.playbackState.value.isPlaying) {
-                persistCurrentProgress()
+            if (latestPrefs.useGeminiTts) {
+                geminiTtsEngine.togglePlayPause()
+                if (!geminiTtsEngine.playbackState.value.isPlaying) {
+                    persistCurrentProgress()
+                }
+            } else {
+                ttsEngine.togglePlayPause()
+                if (!ttsEngine.playbackState.value.isPlaying) {
+                    persistCurrentProgress()
+                }
             }
         } else {
             engine.togglePlayPause()
@@ -610,10 +770,11 @@ class GlobalPlaybackController(
     }
 
     fun pauseIfPlaying() {
-        if (state.value.playback.isPlaying) {
+        if (state.value.playback.isPlaying || state.value.playback.isBuffering) {
             finalizePlayingElapsedAndFlush(resetAfter = false)
             if (_isSpeechMode.value) {
                 ttsEngine.pause()
+                geminiTtsEngine.pause()
             } else {
                 engine.pause()
             }
@@ -626,8 +787,13 @@ class GlobalPlaybackController(
         if (!currentSnap.hasActiveVoiceOrAudio) return
         finalizePlayingElapsedAndFlush(resetAfter = false)
         if (_isSpeechMode.value) {
-            ttsEngine.seekToWord(wordIndex)
-            audioSessionLastWord = ttsEngine.playbackState.value.activeWordIndex
+            if (latestPrefs.useGeminiTts) {
+                geminiTtsEngine.seekToWord(wordIndex)
+                audioSessionLastWord = geminiTtsEngine.playbackState.value.activeWordIndex
+            } else {
+                ttsEngine.seekToWord(wordIndex)
+                audioSessionLastWord = ttsEngine.playbackState.value.activeWordIndex
+            }
         } else {
             engine.seekToWord(wordIndex)
             audioSessionLastWord = engine.state.value.activeWordIndex
@@ -640,8 +806,13 @@ class GlobalPlaybackController(
         if (!currentSnap.hasActiveVoiceOrAudio) return
         finalizePlayingElapsedAndFlush(resetAfter = false)
         if (_isSpeechMode.value) {
-            ttsEngine.seekToPositionMs(positionMs)
-            audioSessionLastWord = ttsEngine.playbackState.value.activeWordIndex
+            if (latestPrefs.useGeminiTts) {
+                geminiTtsEngine.seekToPositionMs(positionMs)
+                audioSessionLastWord = geminiTtsEngine.playbackState.value.activeWordIndex
+            } else {
+                ttsEngine.seekToPositionMs(positionMs)
+                audioSessionLastWord = ttsEngine.playbackState.value.activeWordIndex
+            }
         } else {
             engine.seekToPositionMs(positionMs)
             audioSessionLastWord = engine.state.value.activeWordIndex
@@ -654,8 +825,13 @@ class GlobalPlaybackController(
         if (!currentSnap.hasActiveVoiceOrAudio) return
         finalizePlayingElapsedAndFlush(resetAfter = false)
         if (_isSpeechMode.value) {
-            ttsEngine.skipBySeconds(deltaSeconds)
-            audioSessionLastWord = ttsEngine.playbackState.value.activeWordIndex
+            if (latestPrefs.useGeminiTts) {
+                geminiTtsEngine.skipBySeconds(deltaSeconds)
+                audioSessionLastWord = geminiTtsEngine.playbackState.value.activeWordIndex
+            } else {
+                ttsEngine.skipBySeconds(deltaSeconds)
+                audioSessionLastWord = ttsEngine.playbackState.value.activeWordIndex
+            }
         } else {
             engine.skipBySeconds(deltaSeconds)
             audioSessionLastWord = engine.state.value.activeWordIndex
@@ -668,7 +844,7 @@ class GlobalPlaybackController(
         engine.setPlaybackSpeed(clamped)
         applyTtsConfigFromPrefs(
             prefs = latestPrefs.copy(playbackSpeed = clamped),
-            restartIfPlaying = _isSpeechMode.value
+            restartIfPlaying = _isSpeechMode.value && !latestPrefs.useGeminiTts
         )
     }
 
@@ -710,6 +886,7 @@ class GlobalPlaybackController(
                     if (isActive && left == 0) {
                         engine.pause()
                         ttsEngine.pause()
+                        geminiTtsEngine.pause()
                         persistCurrentProgress()
                         _sleepTimer.value = SleepTimerState()
                         _sleepNotice.value = UiText.Res(R.string.sleep_timer_finished_notice)

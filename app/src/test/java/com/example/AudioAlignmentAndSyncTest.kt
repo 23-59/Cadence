@@ -561,5 +561,95 @@ class AudioAlignmentAndSyncTest {
             com.example.audio.AudioSyncEngine.clampSyncOffsetMs(25_000L)
         )
     }
+
+    @Test
+    fun mergeChunkTranscripts_reconcilesSpeakerIdsAcrossOverlapSeam() {
+        val seg0 = com.example.network.ChunkTranscriptSegment(
+            suggestedTitle = "Podcast",
+            words = listOf(
+                SyncedWordEntity(bookId = 0L, wordIndex = 0, paragraphIndex = 0, text = "Hello", startMs = 100L, endMs = 450L, speakerLabel = "Speaker 1"),
+                SyncedWordEntity(bookId = 0L, wordIndex = 1, paragraphIndex = 0, text = "again", startMs = 17_000L, endMs = 17_400L, speakerLabel = "Speaker 2"),
+                SyncedWordEntity(bookId = 0L, wordIndex = 2, paragraphIndex = 0, text = "everyone.", startMs = 17_450L, endMs = 18_100L, speakerLabel = "Speaker 2")
+            ),
+            chunkStartMs = 0L,
+            chunkDurationMs = 20_000L,
+            overlapLeadingMs = 0L
+        )
+        // Chunk 1 starts at 15_000ms overlap; local diarizer restarts numbering at Speaker 1 for the same voice that ended seg0 as Speaker 2
+        val seg1 = com.example.network.ChunkTranscriptSegment(
+            suggestedTitle = "",
+            words = listOf(
+                SyncedWordEntity(bookId = 0L, wordIndex = 0, paragraphIndex = 0, text = "again", startMs = 2_000L, endMs = 2_400L, speakerLabel = "Speaker 1"),
+                SyncedWordEntity(bookId = 0L, wordIndex = 1, paragraphIndex = 0, text = "everyone.", startMs = 2_450L, endMs = 3_100L, speakerLabel = "Speaker 1"),
+                SyncedWordEntity(bookId = 0L, wordIndex = 2, paragraphIndex = 0, text = "Today", startMs = 5_200L, endMs = 5_600L, speakerLabel = "Speaker 1")
+            ),
+            chunkStartMs = 15_000L,
+            chunkDurationMs = 20_000L,
+            overlapLeadingMs = 5_000L
+        )
+
+        val merged = client.mergeChunkTranscripts(
+            segments = listOf(seg0, seg1),
+            totalDurationMs = 35_000L
+        )
+
+        assertEquals(listOf("Hello", "again", "everyone.", "Today"), merged.words.map { it.text })
+        assertEquals(listOf("Speaker 1", "Speaker 2", "Speaker 2", "Speaker 2"), merged.words.map { it.speakerLabel })
+    }
+
+    @Test
+    fun ensureWavFormatBytes_wrapsRawPcmWithValidRiffHeaderAndLeavesWavIntact() {
+        val rawPcm = ByteArray(48_000) { (it and 0x3F).toByte() } // 1s at 24kHz 16-bit mono
+        val wav = client.ensureWavFormatBytes(rawPcm, "audio/L16;rate=24000")
+
+        assertEquals(44 + rawPcm.size, wav.size)
+        assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
+        assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
+        assertEquals("data", String(wav, 36, 4, Charsets.US_ASCII))
+
+        // Already-wrapped WAV is returned unchanged
+        val untouched = client.ensureWavFormatBytes(wav, "audio/wav")
+        assertTrue(untouched === wav)
+    }
+
+    @Test
+    fun geminiTtsEngine_planChunksBreaksOnSpeakerAndComputeTimingsMatchesWavDuration() {
+        val words = listOf(
+            SyncedWordEntity(bookId = 1L, wordIndex = 0, paragraphIndex = 0, text = "Hello", startMs = 0L, endMs = 0L, speakerLabel = "Speaker 1"),
+            SyncedWordEntity(bookId = 1L, wordIndex = 1, paragraphIndex = 0, text = "world.", startMs = 0L, endMs = 0L, speakerLabel = "Speaker 1"),
+            SyncedWordEntity(bookId = 1L, wordIndex = 2, paragraphIndex = 1, text = "Hi", startMs = 0L, endMs = 0L, speakerLabel = "Speaker 2"),
+            SyncedWordEntity(bookId = 1L, wordIndex = 3, paragraphIndex = 1, text = "back!", startMs = 0L, endMs = 0L, speakerLabel = "Speaker 2")
+        )
+
+        val planned = com.example.audio.GeminiTtsEngine.planChunks(words)
+        assertEquals(2, planned.size)
+        assertEquals("Hello world.", planned[0].text)
+        assertEquals("Hi back!", planned[1].text)
+
+        val pcmSamples = ByteArray(24_000 * 2 * 2) // 2 seconds at 24kHz 16-bit mono
+        val wavBytes = client.ensureWavFormatBytes(pcmSamples, "audio/L16;rate=24000")
+        val (spans, durationMs) = com.example.audio.GeminiTtsEngine.computeChunkWordTimingsFromWavBytes(
+            chunkWords = planned[0].words,
+            wavBytes = wavBytes
+        )
+        assertEquals(2, spans.size)
+        assertEquals(2_000L, durationMs)
+        assertTrue(spans[0].first < spans[1].first)
+        assertTrue(spans[1].last <= 2_000L)
+    }
+
+    @Test
+    fun wordEditHelper_preservesSpeakerLabelOnEditedWords() {
+        val original = listOf(
+            SyncedWordEntity(id = 1L, bookId = 9L, wordIndex = 0, paragraphIndex = 0, text = "Heelo", startMs = 100L, endMs = 450L, speakerLabel = "Host")
+        )
+        val edited = com.example.data.local.WordEditHelper.applyEditedRange(
+            allWords = original,
+            startWordIndex = 0,
+            endWordIndex = 0,
+            editedText = "Hello there"
+        )!!
+        assertEquals(listOf("Host", "Host"), edited.map { it.speakerLabel })
+    }
 }
 

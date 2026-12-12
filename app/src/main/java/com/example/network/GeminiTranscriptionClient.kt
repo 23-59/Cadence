@@ -6,6 +6,8 @@ import com.example.R
 import com.example.data.local.SyncedWordEntity
 import com.example.data.local.TextWordTokenizer
 import com.example.data.preferences.GeminiModelOption
+import com.example.data.preferences.GeminiPipelineModels
+import com.example.data.preferences.GeminiTtsStyleOption
 import com.example.util.LocalizedAppException
 import com.example.util.UiText
 import com.example.util.toUiText
@@ -139,6 +141,7 @@ class GeminiTranscriptionClient {
 
     companion object {
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+        private const val INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
         private const val FILES_UPLOAD_URL = "https://generativelanguage.googleapis.com/upload/v1beta/files"
         private const val FILES_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         private const val MAX_INLINE_BYTES = 19L * 1024L * 1024L
@@ -146,6 +149,7 @@ class GeminiTranscriptionClient {
         private const val CHUNK_REQUEST_TIMEOUT_MS = 180_000L
         private const val FILES_API_REQUEST_TIMEOUT_MS = 300_000L
         private const val PDF_REQUEST_TIMEOUT_MS = 120_000L
+        private const val TTS_REQUEST_TIMEOUT_MS = 60_000L
         private const val CONNECTION_TEST_TIMEOUT_MS = 15_000L
         private const val MAX_CHUNK_RETRIES = 3
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
@@ -637,62 +641,35 @@ class GeminiTranscriptionClient {
             return alignWordsFromJson(stripJsonFence(payload.text), exactWords, durationMs)
         }
 
-        // Two-pass verbatim transcription + audio audit for inline fallback
+        // Dedicated Gemini 3.5 Transcribe inline fallback with word timestamps + speaker labels
         onStage(TranscriptionStage.UPLOADING)
         onStage(TranscriptionStage.TRANSCRIBING)
-        val draftPrompt = buildVerbatimDraftPrompt(
-            durationMs = durationMs,
-            previousContext = null,
-            isChunk = false,
-            hints = hints
-        )
-        val draftBody = buildInlineMediaRequestJson(
-            mimeType = mimeType,
-            base64Data = base64Audio,
-            prompt = draftPrompt,
-            schema = buildDraftSchemaJson(),
-            temperature = 0.0,
-            model = model,
-            highAccuracyThinking = true
-        )
-        val draftPayload = executeGenerateContentWithRetry(
-            model = model,
-            apiKey = apiKey,
-            bodyJson = draftBody,
-            timeoutMs = CHUNK_REQUEST_TIMEOUT_MS
-        )
-        if (draftPayload.finishReason == "MAX_TOKENS") {
-            throw MaxTokensTruncatedException()
+        val audioPart = JSONObject().apply {
+            put("type", "audio")
+            put("data", base64Audio)
+            put("mime_type", mimeType)
         }
-        val draftParsed = parseDraftJson(stripJsonFence(draftPayload.text))
-
+        val responseJson = executeInteractionsTranscription(
+            audioPart = audioPart,
+            hints = hints,
+            apiKey = apiKey,
+            timeoutMs = CHUNK_REQUEST_TIMEOUT_MS,
+            background = false
+        )
         onStage(TranscriptionStage.AUDITING)
-        val auditPrompt = buildAudioAuditPrompt(
-            durationMs = durationMs,
-            draftTranscript = draftParsed.transcript,
-            previousContext = null,
-            isChunk = false,
-            hints = hints
+        val parsed = parseInteractionsTranscriptionJson(
+            rawJson = responseJson,
+            chunkDurationMs = durationMs,
+            hints = hints,
+            allowEmpty = false
         )
-        val auditBody = buildInlineMediaRequestJson(
-            mimeType = mimeType,
-            base64Data = base64Audio,
-            prompt = auditPrompt,
-            schema = buildTranscriptionSchemaJson(),
-            temperature = 0.0,
-            model = model,
-            highAccuracyThinking = true
+        val sanitized = sanitizeTimestamps(parsed.words, durationMs)
+        val finalDuration = maxOf(durationMs, sanitized.lastOrNull()?.endMs ?: 0L)
+        return TranscriptionResult(
+            suggestedTitle = parsed.suggestedTitle,
+            words = sanitized,
+            computedDurationMs = finalDuration
         )
-        val auditPayload = executeGenerateContentWithRetry(
-            model = model,
-            apiKey = apiKey,
-            bodyJson = auditBody,
-            timeoutMs = CHUNK_REQUEST_TIMEOUT_MS
-        )
-        if (auditPayload.finishReason == "MAX_TOKENS") {
-            throw MaxTokensTruncatedException()
-        }
-        return parseTranscriptionJson(stripJsonFence(auditPayload.text), durationMs)
     }
 
     private suspend fun processViaGeminiFilesApi(
@@ -737,49 +714,32 @@ class GeminiTranscriptionClient {
                 return alignWordsFromJson(stripJsonFence(payload.text), exactWords, durationMs)
             }
 
-            val draftBody = buildFileUriMediaRequestJson(
-                uploaded = uploaded,
-                prompt = buildVerbatimDraftPrompt(
-                    durationMs = durationMs,
-                    previousContext = null,
-                    isChunk = false,
-                    hints = hints
-                ),
-                schema = buildDraftSchemaJson(),
-                temperature = 0.0,
-                model = model,
-                highAccuracyThinking = true
-            )
-            val draftPayload = executeGenerateContentWithRetry(
-                model = model,
+            val audioPart = JSONObject().apply {
+                put("type", "audio")
+                put("uri", uploaded.uri)
+                put("mime_type", uploaded.mimeType)
+            }
+            val responseJson = executeInteractionsTranscription(
+                audioPart = audioPart,
+                hints = hints,
                 apiKey = apiKey,
-                bodyJson = draftBody,
-                timeoutMs = FILES_API_REQUEST_TIMEOUT_MS
+                timeoutMs = FILES_API_REQUEST_TIMEOUT_MS,
+                background = true
             )
-            val draftParsed = parseDraftJson(stripJsonFence(draftPayload.text))
-
             onStage(TranscriptionStage.AUDITING)
-            val auditBody = buildFileUriMediaRequestJson(
-                uploaded = uploaded,
-                prompt = buildAudioAuditPrompt(
-                    durationMs = durationMs,
-                    draftTranscript = draftParsed.transcript,
-                    previousContext = null,
-                    isChunk = false,
-                    hints = hints
-                ),
-                schema = buildTranscriptionSchemaJson(),
-                temperature = 0.0,
-                model = model,
-                highAccuracyThinking = true
+            val parsed = parseInteractionsTranscriptionJson(
+                rawJson = responseJson,
+                chunkDurationMs = durationMs,
+                hints = hints,
+                allowEmpty = false
             )
-            val auditPayload = executeGenerateContentWithRetry(
-                model = model,
-                apiKey = apiKey,
-                bodyJson = auditBody,
-                timeoutMs = FILES_API_REQUEST_TIMEOUT_MS
+            val sanitized = sanitizeTimestamps(parsed.words, durationMs)
+            val finalDuration = maxOf(durationMs, sanitized.lastOrNull()?.endMs ?: 0L)
+            return TranscriptionResult(
+                suggestedTitle = parsed.suggestedTitle,
+                words = sanitized,
+                computedDurationMs = finalDuration
             )
-            return parseTranscriptionJson(stripJsonFence(auditPayload.text), durationMs)
         } finally {
             deleteGeminiFileQuietly(uploaded.name, apiKey)
         }
@@ -800,7 +760,6 @@ class GeminiTranscriptionClient {
         onProgress(0, chunks.size)
 
         val collectedSegments = mutableListOf<ChunkTranscriptSegment>()
-        var previousContext: String? = null
 
         for (index in chunks.indices) {
             coroutineContext.ensureActive()
@@ -809,19 +768,13 @@ class GeminiTranscriptionClient {
             val chunkSegments = transcribeChunkWithAdaptiveSplit(
                 chunk = chunk,
                 tempDir = tempDir,
-                previousContext = previousContext,
                 isMultiChunk = chunks.size > 1,
                 apiKey = apiKey,
-                model = model,
                 hints = hints,
                 onStage = onStage,
                 splitDepth = 0
             )
             collectedSegments.addAll(chunkSegments)
-            val recentWords = chunkSegments.flatMap { it.words }.takeLast(18)
-            if (recentWords.isNotEmpty()) {
-                previousContext = recentWords.joinToString(" ") { it.text }
-            }
             onProgress(index + 1, chunks.size)
         }
 
@@ -831,10 +784,8 @@ class GeminiTranscriptionClient {
     private suspend fun transcribeChunkWithAdaptiveSplit(
         chunk: AudioChunk,
         tempDir: File,
-        previousContext: String?,
         isMultiChunk: Boolean,
         apiKey: String,
-        model: GeminiModelOption,
         hints: TranscriptionHints,
         onStage: (TranscriptionStage) -> Unit,
         splitDepth: Int
@@ -854,25 +805,18 @@ class GeminiTranscriptionClient {
             Log.w(TAG, "Splitting chunk at ${chunk.startMs}ms into ${halves.size} halves (depth=$splitDepth)")
             return try {
                 val out = mutableListOf<ChunkTranscriptSegment>()
-                var rollingContext = previousContext
                 halves.forEach { half ->
                     onStage(TranscriptionStage.TRANSCRIBING)
                     val halfSegs = transcribeChunkWithAdaptiveSplit(
                         chunk = half,
                         tempDir = tempDir,
-                        previousContext = rollingContext,
                         isMultiChunk = true,
                         apiKey = apiKey,
-                        model = model,
                         hints = hints,
                         onStage = onStage,
                         splitDepth = splitDepth + 1
                     )
                     out.addAll(halfSegs)
-                    val tailWords = halfSegs.flatMap { it.words }.takeLast(18)
-                    if (tailWords.isNotEmpty()) {
-                        rollingContext = tailWords.joinToString(" ") { it.text }
-                    }
                 }
                 out
             } finally {
@@ -880,95 +824,46 @@ class GeminiTranscriptionClient {
             }
         }
 
-        // Pass 1: Verbatim Draft (thinking enabled, temperature = 0.0)
         onStage(TranscriptionStage.TRANSCRIBING)
-        val draftPrompt = buildVerbatimDraftPrompt(
-            durationMs = chunk.durationMs,
-            previousContext = previousContext,
-            isChunk = isMultiChunk,
-            hints = hints
-        )
-        val draftBody = buildInlineMediaRequestJson(
-            mimeType = chunk.mimeType,
-            base64Data = base64Audio,
-            prompt = draftPrompt,
-            schema = buildDraftSchemaJson(),
-            temperature = 0.0,
-            model = model,
-            highAccuracyThinking = true
-        )
-        val draftPayload = executeGenerateContentWithRetry(
-            model = model,
-            apiKey = apiKey,
-            bodyJson = draftBody,
-            timeoutMs = CHUNK_REQUEST_TIMEOUT_MS
-        )
-        if (draftPayload.finishReason == "MAX_TOKENS") {
-            splitAndRecurse()?.let { return it }
-        }
-        val draftParsed = runCatching {
-            parseDraftJson(stripJsonFence(draftPayload.text))
-        }.getOrElse { parseErr ->
-            splitAndRecurse()?.let { return it }
-            throw parseErr
+        val audioPart = JSONObject().apply {
+            put("type", "audio")
+            put("data", base64Audio)
+            put("mime_type", chunk.mimeType)
         }
 
-        if (isMultiChunk && draftParsed.transcript.isBlank()) {
-            return listOf(
-                ChunkTranscriptSegment(
-                    suggestedTitle = draftParsed.suggestedTitle,
-                    words = emptyList(),
-                    chunkStartMs = chunk.startMs,
-                    chunkDurationMs = chunk.durationMs,
-                    overlapLeadingMs = chunk.overlapLeadingMs
-                )
+        val responseJson = try {
+            executeInteractionsTranscription(
+                audioPart = audioPart,
+                hints = hints,
+                apiKey = apiKey,
+                timeoutMs = CHUNK_REQUEST_TIMEOUT_MS,
+                background = false
             )
-        }
-
-        // Pass 2: Audio Audit & Word-Level Timestamp Verification
-        onStage(TranscriptionStage.AUDITING)
-        val auditPrompt = buildAudioAuditPrompt(
-            durationMs = chunk.durationMs,
-            draftTranscript = draftParsed.transcript,
-            previousContext = previousContext,
-            isChunk = isMultiChunk,
-            hints = hints
-        )
-        val auditBody = buildInlineMediaRequestJson(
-            mimeType = chunk.mimeType,
-            base64Data = base64Audio,
-            prompt = auditPrompt,
-            schema = buildTranscriptionSchemaJson(),
-            temperature = 0.0,
-            model = model,
-            highAccuracyThinking = true
-        )
-        val auditPayload = executeGenerateContentWithRetry(
-            model = model,
-            apiKey = apiKey,
-            bodyJson = auditBody,
-            timeoutMs = CHUNK_REQUEST_TIMEOUT_MS
-        )
-        if (auditPayload.finishReason == "MAX_TOKENS") {
+        } catch (err: TimeoutCancellationException) {
             splitAndRecurse()?.let { return it }
+            throw err
         }
 
-        val strippedAudit = stripJsonFence(auditPayload.text)
+        onStage(TranscriptionStage.AUDITING)
         return try {
-            val parsed = parseChunkTranscriptionJson(
-                rawJson = strippedAudit,
+            val parsed = parseInteractionsTranscriptionJson(
+                rawJson = responseJson,
                 chunkDurationMs = chunk.durationMs,
+                hints = hints,
                 allowEmpty = isMultiChunk
             )
-            val calibratedWords = AcousticTimestampCalibrator.calibrateChunkWords(
-                words = parsed.words,
-                chunkDurationMs = chunk.durationMs,
-                profile = chunk.speechProfile
-            )
-            val resolvedTitle = parsed.suggestedTitle.ifBlank { draftParsed.suggestedTitle }
+            val calibratedWords = if (parsed.words.isEmpty()) {
+                emptyList()
+            } else {
+                AcousticTimestampCalibrator.calibrateChunkWords(
+                    words = parsed.words,
+                    chunkDurationMs = chunk.durationMs,
+                    profile = chunk.speechProfile
+                )
+            }
             listOf(
                 ChunkTranscriptSegment(
-                    suggestedTitle = resolvedTitle,
+                    suggestedTitle = parsed.suggestedTitle,
                     words = calibratedWords,
                     chunkStartMs = chunk.startMs,
                     chunkDurationMs = chunk.durationMs,
@@ -976,6 +871,7 @@ class GeminiTranscriptionClient {
                 )
             )
         } catch (jsonErr: Exception) {
+            if (jsonErr is LocalizedAppException || jsonErr is CancellationException) throw jsonErr
             splitAndRecurse()?.let { return it }
             throw jsonErr
         }
@@ -1126,36 +1022,27 @@ class GeminiTranscriptionClient {
         chunk: AudioChunk,
         candidateSlice: List<SyncedWordEntity>,
         apiKey: String,
-        model: GeminiModelOption
+        @Suppress("UNUSED_PARAMETER") model: GeminiModelOption
     ): Map<Int, Pair<Long, Long>> {
         coroutineContext.ensureActive()
         val audioBytes = chunk.file.readBytes()
         val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
-        val prompt = buildAudioAuditPrompt(
-            durationMs = chunk.durationMs,
-            draftTranscript = "",
-            previousContext = null,
-            isChunk = true,
-            hints = TranscriptionHints()
-        )
-        val bodyJson = buildInlineMediaRequestJson(
-            mimeType = chunk.mimeType,
-            base64Data = base64Audio,
-            prompt = prompt,
-            schema = buildTranscriptionSchemaJson(),
-            temperature = 0.0,
-            model = model,
-            highAccuracyThinking = true
-        )
-        val payload = executeGenerateContentWithRetry(
-            model = model,
+        val audioPart = JSONObject().apply {
+            put("type", "audio")
+            put("data", base64Audio)
+            put("mime_type", chunk.mimeType)
+        }
+        val responseJson = executeInteractionsTranscription(
+            audioPart = audioPart,
+            hints = TranscriptionHints(),
             apiKey = apiKey,
-            bodyJson = bodyJson,
-            timeoutMs = CHUNK_REQUEST_TIMEOUT_MS
+            timeoutMs = CHUNK_REQUEST_TIMEOUT_MS,
+            background = false
         )
-        val parsed = parseChunkTranscriptionJson(
-            rawJson = stripJsonFence(payload.text),
+        val parsed = parseInteractionsTranscriptionJson(
+            rawJson = responseJson,
             chunkDurationMs = chunk.durationMs,
+            hints = TranscriptionHints(),
             allowEmpty = true
         )
         if (parsed.words.isEmpty()) return emptyMap()
@@ -1637,6 +1524,369 @@ class GeminiTranscriptionClient {
         throw lastError ?: IOException("Gemini request failed after retries")
     }
 
+    internal fun buildInteractionsTranscriptionBody(
+        modelId: String = GeminiPipelineModels.TRANSCRIBE_PRIMARY,
+        audioPart: JSONObject,
+        hints: TranscriptionHints = TranscriptionHints(),
+        includeCustomVocabulary: Boolean = true,
+        background: Boolean = false
+    ): JSONObject {
+        val transcriptionConfig = JSONObject().apply {
+            put(
+                "mode",
+                JSONObject().apply {
+                    put("type", "verbatim")
+                    put("timestamp_granularities", JSONArray(listOf("word")))
+                    put("diarization_mode", "speaker")
+                }
+            )
+            val languageCodes = when (hints.languageHint) {
+                TranscriptionLanguageHint.ENGLISH -> listOf("en-US")
+                TranscriptionLanguageHint.PERSIAN -> listOf("fa-IR")
+                TranscriptionLanguageHint.AUTO,
+                TranscriptionLanguageHint.BILINGUAL_EN_FA -> emptyList()
+            }
+            if (languageCodes.isNotEmpty()) {
+                put("language_codes", JSONArray(languageCodes))
+            }
+            val glossaryTerms = if (includeCustomVocabulary) hints.normalizedGlossaryTerms() else emptyList()
+            if (glossaryTerms.isNotEmpty()) {
+                put("custom_vocabulary", JSONArray(glossaryTerms))
+            }
+        }
+
+        return JSONObject().apply {
+            put("model", modelId)
+            put("input", JSONArray().put(audioPart))
+            if (background) {
+                put("background", true)
+            }
+            put(
+                "generation_config",
+                JSONObject().apply {
+                    put("transcription_config", transcriptionConfig)
+                }
+            )
+        }
+    }
+
+    private suspend fun executeInteractionsTranscription(
+        audioPart: JSONObject,
+        hints: TranscriptionHints,
+        apiKey: String,
+        timeoutMs: Long,
+        background: Boolean
+    ): String {
+        var activeModelId = GeminiPipelineModels.TRANSCRIBE_PRIMARY
+        var includeCustomVocabulary = hints.normalizedGlossaryTerms().isNotEmpty()
+        var lastError: Exception? = null
+
+        for (attempt in 0 until (MAX_CHUNK_RETRIES + 2)) {
+            coroutineContext.ensureActive()
+            val bodyJson = buildInteractionsTranscriptionBody(
+                modelId = activeModelId,
+                audioPart = audioPart,
+                hints = hints,
+                includeCustomVocabulary = includeCustomVocabulary,
+                background = background
+            )
+            val request = Request.Builder()
+                .url(INTERACTIONS_URL)
+                .header("x-goog-api-key", apiKey)
+                .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+
+            try {
+                val rawBody = withTimeout(timeoutMs) {
+                    executeRawRequest(longRunningHttpClient, request) { _, body -> body }
+                }
+                val initialObj = JSONObject(rawBody)
+                val status = initialObj.optString("status", "").lowercase()
+                val interactionId = initialObj.optString("id", "").trim()
+                if (background || status in setOf("in_progress", "queued", "requires_action", "pending")) {
+                    if (interactionId.isNotEmpty() && status != "completed") {
+                        return awaitInteractionCompleted(
+                            interactionId = interactionId,
+                            apiKey = apiKey,
+                            timeoutMs = timeoutMs
+                        )
+                    }
+                }
+                return rawBody
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GeminiHttpException) {
+                // Prioritize word timestamps & speaker labels over conflicting custom_vocabulary rules
+                if (includeCustomVocabulary &&
+                    e.statusCode == 400 &&
+                    (e.rawErrorMessage.contains("vocabulary", ignoreCase = true) ||
+                        e.rawErrorMessage.contains("diarization", ignoreCase = true) ||
+                        e.rawErrorMessage.contains("timestamp", ignoreCase = true))
+                ) {
+                    Log.w(TAG, "Transcribe API rejected custom_vocabulary with timestamps/diarization; retrying without custom_vocabulary")
+                    includeCustomVocabulary = false
+                    continue
+                }
+                // Fallback to secondary dedicated Transcribe model only if primary model ID is unavailable
+                if (activeModelId == GeminiPipelineModels.TRANSCRIBE_PRIMARY &&
+                    (e.statusCode == 404 ||
+                        (e.statusCode == 400 &&
+                            (e.rawErrorMessage.contains("model", ignoreCase = true) ||
+                                e.rawErrorMessage.contains("not found", ignoreCase = true) ||
+                                e.rawErrorMessage.contains("unsupported", ignoreCase = true))))
+                ) {
+                    Log.w(TAG, "Primary model $activeModelId unavailable; retrying with ${GeminiPipelineModels.TRANSCRIBE_SECONDARY}")
+                    activeModelId = GeminiPipelineModels.TRANSCRIBE_SECONDARY
+                    continue
+                }
+                val retryableHttp = e.statusCode == 429 || e.statusCode == 500 || e.statusCode == 502 ||
+                    e.statusCode == 503 || e.statusCode == 504
+                if (!retryableHttp || attempt >= MAX_CHUNK_RETRIES) {
+                    throw e
+                }
+                lastError = e
+                val backoffMs = if (e.statusCode == 429) 8_000L * (attempt + 1) else 2_000L * (attempt + 1)
+                delay(backoffMs)
+            } catch (e: TimeoutCancellationException) {
+                lastError = e
+                if (attempt >= MAX_CHUNK_RETRIES) throw e
+                delay(1_500L * (attempt + 1))
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt >= MAX_CHUNK_RETRIES) throw e
+                delay(1_500L * (attempt + 1))
+            }
+        }
+        throw lastError ?: IOException("Gemini Transcribe API request failed after retries")
+    }
+
+    private suspend fun awaitInteractionCompleted(
+        interactionId: String,
+        apiKey: String,
+        timeoutMs: Long
+    ): String {
+        val deadlineMs = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadlineMs) {
+            coroutineContext.ensureActive()
+            val req = Request.Builder()
+                .url("$INTERACTIONS_URL/$interactionId")
+                .header("x-goog-api-key", apiKey)
+                .get()
+                .build()
+            val rawBody = executeRawRequest(longRunningHttpClient, req) { _, body -> body }
+            val obj = JSONObject(rawBody)
+            when (obj.optString("status", "").lowercase()) {
+                "completed", "done", "" -> {
+                    if (obj.has("outputs") || obj.has("output_text")) {
+                        return rawBody
+                    }
+                }
+                "failed", "cancelled", "expired" -> {
+                    val errMsg = obj.optJSONObject("error")?.optString("message", "").orEmpty()
+                        .ifBlank { "Gemini Transcribe interaction failed." }
+                    throw IOException(errMsg)
+                }
+            }
+            delay(2_000L)
+        }
+        throw IOException("Timed out waiting for Gemini Transcribe interaction.")
+    }
+
+    suspend fun synthesizeSpeechWithGeminiTts(
+        text: String,
+        voiceName: String,
+        style: GeminiTtsStyleOption,
+        apiKey: String
+    ): Result<ByteArray> = withContext(Dispatchers.IO) {
+        val cleanedKey = apiKey.trim()
+        if (cleanedKey.isEmpty()) {
+            return@withContext Result.failure(GeminiApiKeyMissingException())
+        }
+        val cleanedText = text.trim()
+        if (cleanedText.isEmpty()) {
+            return@withContext Result.failure(
+                LocalizedAppException(
+                    UiText.Res(R.string.gemini_error_empty_response),
+                    "Nothing to read aloud."
+                )
+            )
+        }
+
+        try {
+            val spokenPrompt = if (style.promptCue.isNotEmpty()) {
+                "${style.promptCue}$cleanedText"
+            } else {
+                cleanedText
+            }
+            val bodyJson = JSONObject().apply {
+                put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", spokenPrompt))
+                        )
+                    )
+                )
+                put(
+                    "generationConfig",
+                    JSONObject().apply {
+                        put("responseModalities", JSONArray(listOf("AUDIO")))
+                        put(
+                            "speechConfig",
+                            JSONObject().put(
+                                "voiceConfig",
+                                JSONObject().put(
+                                    "prebuiltVoiceConfig",
+                                    JSONObject().put("voiceName", voiceName.ifBlank { "Kore" })
+                                )
+                            )
+                        )
+                    }
+                )
+            }
+
+            var lastError: Exception? = null
+            for (attempt in 0 until MAX_CHUNK_RETRIES) {
+                coroutineContext.ensureActive()
+                val request = Request.Builder()
+                    .url("$BASE_URL/${GeminiPipelineModels.FLASH_TTS}:generateContent")
+                    .header("x-goog-api-key", cleanedKey)
+                    .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+                try {
+                    val wavBytes = withTimeout(TTS_REQUEST_TIMEOUT_MS) {
+                        executeRawRequest(longRunningHttpClient, request) { _, body ->
+                            parseGeminiTtsAudioResponse(body)
+                        }
+                    }
+                    return@withContext Result.success(wavBytes)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: GeminiHttpException) {
+                    val retryable = e.statusCode == 429 || e.statusCode == 500 ||
+                        e.statusCode == 502 || e.statusCode == 503 || e.statusCode == 504
+                    if (!retryable || attempt == MAX_CHUNK_RETRIES - 1) throw e
+                    lastError = e
+                    delay(if (e.statusCode == 429) 4_000L * (attempt + 1) else 1_200L * (attempt + 1))
+                } catch (e: TimeoutCancellationException) {
+                    lastError = e
+                    if (attempt == MAX_CHUNK_RETRIES - 1) throw e
+                    delay(1_200L * (attempt + 1))
+                } catch (e: IOException) {
+                    lastError = e
+                    if (attempt == MAX_CHUNK_RETRIES - 1) throw e
+                    delay(1_200L * (attempt + 1))
+                }
+            }
+            throw lastError ?: IOException("Gemini TTS request failed")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GeminiHttpException) {
+            Log.e(TAG, "Gemini TTS HTTP error", e)
+            Result.failure(LocalizedAppException(e.uiText, e.message ?: "Gemini TTS failed."))
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini TTS failed", e)
+            Result.failure(
+                LocalizedAppException(
+                    e.toUiText(R.string.gemini_error_tts_failed),
+                    e.localizedMessage ?: "Gemini AI voice synthesis failed."
+                )
+            )
+        }
+    }
+
+    internal fun parseGeminiTtsAudioResponse(rawJson: String): ByteArray {
+        val root = JSONObject(rawJson)
+        val candidates = root.optJSONArray("candidates") ?: JSONArray()
+        for (c in 0 until candidates.length()) {
+            val parts = candidates.optJSONObject(c)
+                ?.optJSONObject("content")
+                ?.optJSONArray("parts")
+                ?: continue
+            for (p in 0 until parts.length()) {
+                val part = parts.optJSONObject(p) ?: continue
+                val inlineData = part.optJSONObject("inlineData") ?: part.optJSONObject("inline_data")
+                if (inlineData != null) {
+                    val base64 = inlineData.optString("data", "").trim()
+                    if (base64.isNotEmpty()) {
+                        val mime = inlineData.optString("mimeType", inlineData.optString("mime_type", "audio/L16;rate=24000"))
+                        val decoded = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                        if (decoded.isNotEmpty()) {
+                            return ensureWavFormatBytes(decoded, mime)
+                        }
+                    }
+                }
+            }
+        }
+        throw LocalizedAppException(
+            UiText.Res(R.string.gemini_error_empty_response),
+            "Gemini returned an empty audio response."
+        )
+    }
+
+    internal fun ensureWavFormatBytes(audioBytes: ByteArray, mimeType: String): ByteArray {
+        if (audioBytes.size >= 12 &&
+            audioBytes[0] == 'R'.code.toByte() &&
+            audioBytes[1] == 'I'.code.toByte() &&
+            audioBytes[2] == 'F'.code.toByte() &&
+            audioBytes[3] == 'F'.code.toByte() &&
+            audioBytes[8] == 'W'.code.toByte() &&
+            audioBytes[9] == 'A'.code.toByte() &&
+            audioBytes[10] == 'V'.code.toByte() &&
+            audioBytes[11] == 'E'.code.toByte()
+        ) {
+            return audioBytes
+        }
+
+        val sampleRate = Regex("rate=(\\d+)", RegexOption.IGNORE_CASE)
+            .find(mimeType)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.toIntOrNull()
+            ?.coerceIn(8_000, 96_000)
+            ?: 24_000
+        val channels = 1
+        val bitsPerSample = 16
+        val byteRate = sampleRate * channels * (bitsPerSample / 8)
+        val blockAlign = channels * (bitsPerSample / 8)
+        val dataSize = audioBytes.size
+        val riffChunkSize = 36 + dataSize
+
+        val out = ByteArray(44 + dataSize)
+        // "RIFF"
+        out[0] = 'R'.code.toByte(); out[1] = 'I'.code.toByte(); out[2] = 'F'.code.toByte(); out[3] = 'F'.code.toByte()
+        writeIntLe(out, 4, riffChunkSize)
+        // "WAVE"
+        out[8] = 'W'.code.toByte(); out[9] = 'A'.code.toByte(); out[10] = 'V'.code.toByte(); out[11] = 'E'.code.toByte()
+        // "fmt "
+        out[12] = 'f'.code.toByte(); out[13] = 'm'.code.toByte(); out[14] = 't'.code.toByte(); out[15] = ' '.code.toByte()
+        writeIntLe(out, 16, 16) // PCM subchunk size
+        writeShortLe(out, 20, 1) // AudioFormat = PCM (1)
+        writeShortLe(out, 22, channels)
+        writeIntLe(out, 24, sampleRate)
+        writeIntLe(out, 28, byteRate)
+        writeShortLe(out, 32, blockAlign)
+        writeShortLe(out, 34, bitsPerSample)
+        // "data"
+        out[36] = 'd'.code.toByte(); out[37] = 'a'.code.toByte(); out[38] = 't'.code.toByte(); out[39] = 'a'.code.toByte()
+        writeIntLe(out, 40, dataSize)
+        System.arraycopy(audioBytes, 0, out, 44, dataSize)
+        return out
+    }
+
+    private fun writeIntLe(dst: ByteArray, offset: Int, value: Int) {
+        dst[offset] = (value and 0xFF).toByte()
+        dst[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+        dst[offset + 2] = ((value ushr 16) and 0xFF).toByte()
+        dst[offset + 3] = ((value ushr 24) and 0xFF).toByte()
+    }
+
+    private fun writeShortLe(dst: ByteArray, offset: Int, value: Int) {
+        dst[offset] = (value and 0xFF).toByte()
+        dst[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+    }
+
     private data class UploadedGeminiFile(
         val name: String,
         val uri: String,
@@ -2102,10 +2352,265 @@ class GeminiTranscriptionClient {
         )
     }
 
-    private data class ParsedChunkResult(
+    internal data class ParsedChunkResult(
         val suggestedTitle: String,
         val words: List<SyncedWordEntity>
     )
+
+    private data class RawInteractionWord(
+        val text: String,
+        val startMs: Long,
+        val endMs: Long,
+        val speakerRaw: String?
+    )
+
+    internal fun parseInteractionsTranscriptionJson(
+        rawJson: String,
+        chunkDurationMs: Long,
+        hints: TranscriptionHints = TranscriptionHints(),
+        allowEmpty: Boolean = false
+    ): ParsedChunkResult {
+        val root = JSONObject(rawJson)
+        val rawTitle = root.optString("suggestedTitle", root.optString("title", "")).trim()
+        val rawWordEntries = mutableListOf<RawInteractionWord>()
+        val collectedTexts = mutableListOf<String>()
+
+        collectInteractionOutputs(root, rawWordEntries, collectedTexts)
+        if (collectedTexts.isEmpty()) {
+            val rootOutputText = root.optString("output_text", "").trim()
+            if (rootOutputText.isNotEmpty()) collectedTexts.add(rootOutputText)
+        }
+
+        val glossaryTerms = hints.normalizedGlossaryTerms()
+        val structuredWords = if (rawWordEntries.isNotEmpty()) {
+            buildWordsFromInteractionEntries(
+                entries = rawWordEntries,
+                glossaryTerms = glossaryTerms
+            )
+        } else {
+            val fallbackTranscript = collectedTexts.joinToString("\n\n").trim()
+            if (fallbackTranscript.isEmpty()) {
+                emptyList()
+            } else {
+                val tokenized = TextWordTokenizer.tokenizePlainText(fallbackTranscript)
+                val corrected = if (glossaryTerms.isNotEmpty()) {
+                    tokenized.map { w -> w.copy(text = applySingleWordGlossary(w.text, glossaryTerms)) }
+                } else {
+                    tokenized
+                }
+                distributeAlignedWordsAcrossDuration(corrected, chunkDurationMs)
+            }
+        }
+
+        if (structuredWords.isEmpty()) {
+            if (allowEmpty) {
+                return ParsedChunkResult(suggestedTitle = rawTitle, words = emptyList())
+            }
+            throw LocalizedAppException(
+                UiText.Res(R.string.gemini_error_no_spoken_words),
+                "No spoken words were detected in the audio file."
+            )
+        }
+
+        val sanitizedChunk = sanitizeTimestamps(structuredWords, chunkDurationMs)
+        val derivedTitle = rawTitle.ifBlank { deriveTitleFromWords(sanitizedChunk) }
+        return ParsedChunkResult(suggestedTitle = derivedTitle, words = sanitizedChunk)
+    }
+
+    private fun collectInteractionOutputs(
+        node: Any?,
+        outWords: MutableList<RawInteractionWord>,
+        outTexts: MutableList<String>
+    ) {
+        when (node) {
+            is JSONObject -> {
+                val wordInfo = node.optJSONObject("word_info") ?: node.optJSONObject("wordInfo")
+                if (wordInfo != null) {
+                    extractRawInteractionWord(wordInfo)?.let { outWords.add(it) }
+                } else if (
+                    (node.has("start_offset") || node.has("startOffset")) &&
+                    (node.has("text") || node.has("word"))
+                ) {
+                    extractRawInteractionWord(node)?.let { outWords.add(it) }
+                }
+
+                val type = node.optString("type", "").lowercase()
+                if (wordInfo == null && !node.has("start_offset") && !node.has("startOffset")) {
+                    if (type == "text" || node.has("output_text") || (!node.has("outputs") && node.has("text"))) {
+                        val txt = node.optString("text", node.optString("output_text", "")).trim()
+                        if (txt.isNotEmpty()) outTexts.add(txt)
+                    }
+                }
+
+                listOf("outputs", "content", "parts", "annotations").forEach { key ->
+                    if (node.has(key)) {
+                        collectInteractionOutputs(node.opt(key), outWords, outTexts)
+                    }
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    collectInteractionOutputs(node.opt(i), outWords, outTexts)
+                }
+            }
+        }
+    }
+
+    private fun extractRawInteractionWord(obj: JSONObject): RawInteractionWord? {
+        val text = obj.optString("text", obj.optString("word", "")).trim()
+        if (text.isEmpty()) return null
+        val startRaw = obj.opt("start_offset") ?: obj.opt("startOffset")
+        val endRaw = obj.opt("end_offset") ?: obj.opt("endOffset")
+        val startMs = parseOffsetToMs(startRaw).coerceAtLeast(0L)
+        val parsedEnd = parseOffsetToMs(endRaw)
+        val endMs = if (parsedEnd > startMs) parsedEnd else (startMs + 220L)
+        val speakerRaw = obj.optString(
+            "speaker",
+            obj.optString("speaker_label", obj.optString("speakerLabel", ""))
+        ).trim().takeIf { it.isNotEmpty() }
+        return RawInteractionWord(
+            text = text,
+            startMs = startMs,
+            endMs = endMs,
+            speakerRaw = speakerRaw
+        )
+    }
+
+    internal fun parseOffsetToMs(rawOffset: Any?): Long {
+        return when (rawOffset) {
+            is Number -> {
+                val v = rawOffset.toDouble()
+                if (v < 0.0) 0L else (v * 1000.0).roundToLong()
+            }
+            is String -> {
+                val cleaned = rawOffset.trim().lowercase()
+                when {
+                    cleaned.isEmpty() -> 0L
+                    cleaned.endsWith("ms") -> {
+                        cleaned.removeSuffix("ms").trim().toDoubleOrNull()?.roundToLong()?.coerceAtLeast(0L) ?: 0L
+                    }
+                    cleaned.endsWith("s") -> {
+                        val secs = cleaned.removeSuffix("s").trim().toDoubleOrNull() ?: 0.0
+                        (secs * 1000.0).roundToLong().coerceAtLeast(0L)
+                    }
+                    else -> {
+                        val secs = cleaned.toDoubleOrNull() ?: 0.0
+                        (secs * 1000.0).roundToLong().coerceAtLeast(0L)
+                    }
+                }
+            }
+            else -> 0L
+        }
+    }
+
+    private fun buildWordsFromInteractionEntries(
+        entries: List<RawInteractionWord>,
+        glossaryTerms: List<String>
+    ): List<SyncedWordEntity> {
+        val expanded = mutableListOf<RawInteractionWord>()
+        entries.forEach { entry ->
+            val subTokens = entry.text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (subTokens.size <= 1) {
+                val corrected = if (glossaryTerms.isNotEmpty()) {
+                    applySingleWordGlossary(entry.text, glossaryTerms)
+                } else {
+                    entry.text
+                }
+                expanded.add(entry.copy(text = corrected))
+            } else {
+                val spanMs = (entry.endMs - entry.startMs).coerceAtLeast(subTokens.size * 25L)
+                val totalWeight = subTokens.sumOf { it.length.coerceAtLeast(2) }.toDouble().coerceAtLeast(1.0)
+                var cursor = entry.startMs.toDouble()
+                subTokens.forEach { tok ->
+                    val w = tok.length.coerceAtLeast(2) / totalWeight
+                    val s = cursor.roundToLong()
+                    cursor += w * spanMs
+                    val e = cursor.roundToLong().coerceAtLeast(s + 25L)
+                    val corrected = if (glossaryTerms.isNotEmpty()) applySingleWordGlossary(tok, glossaryTerms) else tok
+                    expanded.add(RawInteractionWord(text = corrected, startMs = s, endMs = e, speakerRaw = entry.speakerRaw))
+                }
+            }
+        }
+        if (expanded.isEmpty()) return emptyList()
+
+        // Normalize raw speaker tags deterministically (e.g. spk:0 -> Speaker 1, spk_1 -> Speaker 2)
+        val normalizedWords = ArrayList<SyncedWordEntity>(expanded.size)
+        var currentParagraph = 0
+        var prevEndMs = 0L
+        var prevText = ""
+        var prevSpeaker: String? = null
+        var wordsInCurrentPara = 0
+
+        expanded.forEachIndexed { idx, item ->
+            val speakerLabel = normalizeSpeakerLabel(item.speakerRaw)
+            if (idx > 0) {
+                val speakerChanged = speakerLabel != null && prevSpeaker != null && speakerLabel != prevSpeaker
+                val longPauseAfterSentence = endsWithSentenceTerminal(prevText) &&
+                    ((item.startMs - prevEndMs >= 650L) || wordsInCurrentPara >= 42)
+                if (speakerChanged || longPauseAfterSentence) {
+                    currentParagraph++
+                    wordsInCurrentPara = 0
+                }
+            }
+            normalizedWords.add(
+                SyncedWordEntity(
+                    bookId = 0L,
+                    wordIndex = idx,
+                    paragraphIndex = currentParagraph,
+                    text = item.text,
+                    startMs = item.startMs,
+                    endMs = item.endMs,
+                    speakerLabel = speakerLabel
+                )
+            )
+            prevEndMs = item.endMs
+            prevText = item.text
+            if (speakerLabel != null) prevSpeaker = speakerLabel
+            wordsInCurrentPara++
+        }
+        return normalizedWords
+    }
+
+    internal fun normalizeSpeakerLabel(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val spkMatch = Regex("^(spk|speaker)[:_\\s-]*(\\d+)$", RegexOption.IGNORE_CASE).matchEntire(trimmed)
+        if (spkMatch != null) {
+            val prefix = spkMatch.groupValues[1].lowercase()
+            val num = spkMatch.groupValues[2].toIntOrNull() ?: return trimmed
+            val oneBased = if (prefix == "spk" || num == 0) num + 1 else num
+            return "Speaker $oneBased"
+        }
+        val bareNumber = trimmed.toIntOrNull()
+        if (bareNumber != null) {
+            return "Speaker ${bareNumber + 1}"
+        }
+        return if (trimmed.length == 1 && trimmed[0].isLetter()) {
+            "Speaker ${trimmed.uppercase()}"
+        } else {
+            trimmed
+        }
+    }
+
+    private fun applySingleWordGlossary(wordText: String, glossaryTerms: List<String>): String {
+        val leading = wordText.takeWhile { !it.isLetterOrDigit() }
+        val trailing = wordText.takeLastWhile { !it.isLetterOrDigit() }
+        val core = wordText.substring(leading.length, (wordText.length - trailing.length).coerceAtLeast(leading.length))
+        if (core.isEmpty()) return wordText
+        val normCore = normalizeSeamToken(core)
+        if (normCore.length < 3) return wordText
+        val matchedTerm = glossaryTerms.firstOrNull { term ->
+            !term.contains(' ') && normalizeSeamToken(term) == normCore
+        } ?: return wordText
+        return "$leading$matchedTerm$trailing"
+    }
+
+    private fun deriveTitleFromWords(words: List<SyncedWordEntity>): String {
+        if (words.isEmpty()) return ""
+        val snippet = words.take(7).joinToString(" ") { it.text }.trim()
+        val trimmed = snippet.trimEnd(',', ';', ':', '-', '—')
+        return if (trimmed.length > 48) trimmed.take(45).trimEnd() + "…" else trimmed
+    }
 
     private fun parseChunkTranscriptionJson(
         rawJson: String,
@@ -2132,6 +2637,7 @@ class GeminiTranscriptionClient {
                 if (wordText.isEmpty()) continue
                 val startMs = wObj.optLong("startMs", 0L).coerceAtLeast(0L)
                 val endMs = wObj.optLong("endMs", startMs + 220L).coerceAtLeast(startMs + 25L)
+                val speaker = normalizeSpeakerLabel(wObj.optString("speaker", "").takeIf { it.isNotBlank() })
                 rawWords.add(
                     SyncedWordEntity(
                         bookId = 0L,
@@ -2139,7 +2645,8 @@ class GeminiTranscriptionClient {
                         paragraphIndex = p,
                         text = wordText,
                         startMs = startMs,
-                        endMs = endMs
+                        endMs = endMs,
+                        speakerLabel = speaker
                     )
                 )
             }
@@ -2167,6 +2674,8 @@ class GeminiTranscriptionClient {
         var suggestedTitle = ""
         var currentParagraphIndex = 0
         var wordIndex = 0
+        val knownCanonicalSpeakers = linkedSetOf<String>()
+        var nextSpeakerOrdinal = 1
 
         for (segment in segments) {
             if (suggestedTitle.isBlank() && segment.suggestedTitle.isNotBlank()) {
@@ -2175,30 +2684,76 @@ class GeminiTranscriptionClient {
             if (segment.words.isEmpty()) continue
 
             val segmentSanitized = sanitizeTimestamps(segment.words, segment.chunkDurationMs)
-            val dedupedWords = if (mergedWords.isNotEmpty() && segment.overlapLeadingMs > 0L) {
-                deduplicateOverlapHead(
+            val dedupeResult = if (mergedWords.isNotEmpty() && segment.overlapLeadingMs > 0L) {
+                deduplicateOverlapHeadWithSpeakers(
                     previousWords = mergedWords,
                     nextWords = segmentSanitized,
                     nextChunkStartMs = segment.chunkStartMs,
                     overlapLeadingMs = segment.overlapLeadingMs
                 )
             } else {
-                segmentSanitized
+                OverlapDedupeResult(keptWords = segmentSanitized, seamSpeakerPairs = emptyList())
             }
+            val dedupedWords = dedupeResult.keptWords
             if (dedupedWords.isEmpty()) continue
 
-            val prevWordText = mergedWords.lastOrNull()?.text.orEmpty()
+            // Reconcile local speaker IDs from this chunk against global canonical speakers
+            val localSpeakerToGlobal = mutableMapOf<String, String>()
+            val voteCounts = mutableMapOf<String, MutableMap<String, Int>>()
+            dedupeResult.seamSpeakerPairs.forEach { (localSpk, prevGlobalSpk) ->
+                val bucket = voteCounts.getOrPut(localSpk) { mutableMapOf() }
+                bucket[prevGlobalSpk] = (bucket[prevGlobalSpk] ?: 0) + 1
+            }
+            voteCounts.forEach { (localSpk, counts) ->
+                val bestGlobal = counts.maxByOrNull { it.value }?.key
+                if (bestGlobal != null && bestGlobal !in localSpeakerToGlobal.values) {
+                    localSpeakerToGlobal[localSpk] = bestGlobal
+                    knownCanonicalSpeakers.add(bestGlobal)
+                }
+            }
+
+            fun resolveGlobalSpeaker(localSpeaker: String?): String? {
+                if (localSpeaker.isNullOrBlank()) return null
+                localSpeakerToGlobal[localSpeaker]?.let { return it }
+                val claimedTargets = localSpeakerToGlobal.values.toSet()
+                val assigned = when {
+                    localSpeaker !in claimedTargets -> localSpeaker
+                    knownCanonicalSpeakers.any { it !in claimedTargets } ->
+                        knownCanonicalSpeakers.first { it !in claimedTargets }
+                    else -> {
+                        var candidate: String
+                        do {
+                            candidate = "Speaker ${nextSpeakerOrdinal++}"
+                        } while (candidate in knownCanonicalSpeakers || candidate in claimedTargets)
+                        candidate
+                    }
+                }
+                localSpeakerToGlobal[localSpeaker] = assigned
+                knownCanonicalSpeakers.add(assigned)
+                return assigned
+            }
+
+            val prevMergedWord = mergedWords.lastOrNull()
+            val prevWordText = prevMergedWord?.text.orEmpty()
             val shouldJoinFirstParagraph = mergedWords.isNotEmpty() && !endsWithSentenceTerminal(prevWordText)
 
             var lastLocalParagraph = -1
+            var prevGlobalSpeaker = prevMergedWord?.speakerLabel
             for (word in dedupedWords) {
+                val resolvedSpeaker = resolveGlobalSpeaker(word.speakerLabel)
                 val localPara = word.paragraphIndex
-                if (lastLocalParagraph != -1 && localPara != lastLocalParagraph) {
+                val speakerChanged = resolvedSpeaker != null &&
+                    prevGlobalSpeaker != null &&
+                    resolvedSpeaker != prevGlobalSpeaker
+                if (lastLocalParagraph != -1 && (localPara != lastLocalParagraph || speakerChanged)) {
                     currentParagraphIndex++
-                } else if (lastLocalParagraph == -1 && mergedWords.isNotEmpty() && !shouldJoinFirstParagraph) {
+                } else if (lastLocalParagraph == -1 && mergedWords.isNotEmpty() && (!shouldJoinFirstParagraph || speakerChanged)) {
                     currentParagraphIndex++
                 }
                 lastLocalParagraph = localPara
+                if (resolvedSpeaker != null) {
+                    prevGlobalSpeaker = resolvedSpeaker
+                }
 
                 val absStart = (segment.chunkStartMs + word.startMs).coerceAtLeast(0L)
                 val absEnd = (segment.chunkStartMs + word.endMs).coerceAtLeast(absStart + 25L)
@@ -2208,7 +2763,8 @@ class GeminiTranscriptionClient {
                         wordIndex = wordIndex++,
                         paragraphIndex = currentParagraphIndex,
                         startMs = absStart,
-                        endMs = absEnd
+                        endMs = absEnd,
+                        speakerLabel = resolvedSpeaker
                     )
                 )
             }
@@ -2230,14 +2786,19 @@ class GeminiTranscriptionClient {
         )
     }
 
-    private fun deduplicateOverlapHead(
+    private data class OverlapDedupeResult(
+        val keptWords: List<SyncedWordEntity>,
+        val seamSpeakerPairs: List<Pair<String, String>>
+    )
+
+    private fun deduplicateOverlapHeadWithSpeakers(
         previousWords: List<SyncedWordEntity>,
         nextWords: List<SyncedWordEntity>,
         nextChunkStartMs: Long,
         overlapLeadingMs: Long
-    ): List<SyncedWordEntity> {
+    ): OverlapDedupeResult {
         if (previousWords.isEmpty() || nextWords.isEmpty() || overlapLeadingMs <= 0L) {
-            return nextWords
+            return OverlapDedupeResult(nextWords, emptyList())
         }
         val overlapWindowEndMs = overlapLeadingMs + 2_500L
         val headEndIdx = nextWords.indexOfLast { it.startMs <= overlapWindowEndMs }
@@ -2266,12 +2827,21 @@ class GeminiTranscriptionClient {
                         }
                     }
                     if (allMatch) {
+                        val speakerPairs = mutableListOf<Pair<String, String>>()
+                        for (k in 0 until matchLen) {
+                            val localSpk = headSlice[headStart + k].speakerLabel
+                            val prevSpk = tailSlice[tailStart + k].speakerLabel
+                            if (!localSpk.isNullOrBlank() && !prevSpk.isNullOrBlank()) {
+                                speakerPairs.add(localSpk to prevSpk)
+                            }
+                        }
                         val dropCount = headStart + matchLen
-                        return if (dropCount >= nextWords.size) {
+                        val kept = if (dropCount >= nextWords.size) {
                             emptyList()
                         } else {
                             nextWords.subList(dropCount, nextWords.size)
                         }
+                        return OverlapDedupeResult(kept, speakerPairs)
                     }
                 }
             }
@@ -2287,8 +2857,15 @@ class GeminiTranscriptionClient {
                 if (tailNorm[tailStart] == h) {
                     val absWordStart = nextChunkStartMs + headSlice[headStart].startMs
                     if (absWordStart <= lastPrevEndMs + 900L && absWordStart >= previousWords.last().startMs - overlapLeadingMs) {
+                        val speakerPairs = mutableListOf<Pair<String, String>>()
+                        val localSpk = headSlice[headStart].speakerLabel
+                        val prevSpk = tailSlice[tailStart].speakerLabel
+                        if (!localSpk.isNullOrBlank() && !prevSpk.isNullOrBlank()) {
+                            speakerPairs.add(localSpk to prevSpk)
+                        }
                         val dropCount = headStart + 1
-                        return if (dropCount >= nextWords.size) emptyList() else nextWords.subList(dropCount, nextWords.size)
+                        val kept = if (dropCount >= nextWords.size) emptyList() else nextWords.subList(dropCount, nextWords.size)
+                        return OverlapDedupeResult(kept, speakerPairs)
                     }
                 }
             }
@@ -2308,11 +2885,19 @@ class GeminiTranscriptionClient {
                 break
             }
         }
-        return if (timestampDropCount >= nextWords.size) {
+        val kept = if (timestampDropCount >= nextWords.size) {
             emptyList()
         } else {
             nextWords.subList(timestampDropCount, nextWords.size)
         }
+        val fallbackSpeakerPairs = if (timestampDropCount > 0 && !endsWithSentenceTerminal(previousWords.last().text)) {
+            val prevSpk = previousWords.last().speakerLabel
+            val localSpk = nextWords.firstOrNull()?.speakerLabel
+            if (!prevSpk.isNullOrBlank() && !localSpk.isNullOrBlank()) listOf(localSpk to prevSpk) else emptyList()
+        } else {
+            emptyList()
+        }
+        return OverlapDedupeResult(kept, fallbackSpeakerPairs)
     }
 
     private fun normalizeSeamToken(raw: String): String {

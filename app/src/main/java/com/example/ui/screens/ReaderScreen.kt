@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
@@ -78,6 +79,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
@@ -225,6 +228,7 @@ fun ReaderScreen(
     val isVoiceActive = playback.hasActiveVoiceOrAudio
     val ttsCatalogState by viewModel.ttsCatalogState.collectAsStateWithLifecycle()
     val isSpeakingPreview by viewModel.isSpeakingPreview.collectAsStateWithLifecycle()
+    val geminiPreviewingVoiceName by viewModel.geminiPreviewingVoiceName.collectAsStateWithLifecycle()
     val isPreviewingClip by viewModel.isPreviewingClip.collectAsStateWithLifecycle()
     val showPersianTtsAlert by viewModel.persianTtsUnavailablePrompt.collectAsStateWithLifecycle()
 
@@ -233,23 +237,37 @@ fun ReaderScreen(
             uiState.words.take(500).any { containsPersianOrArabic(it.text) }
     }
     val isPersianTtsUnavailable = !isTtsDisabled &&
+        !prefs.useGeminiTts &&
         isPersianBookText &&
         ttsCatalogState.isReady &&
         !ttsCatalogState.isPersianSupported
+    val isGeminiTtsKeyMissing = !isTtsDisabled &&
+        prefs.useGeminiTts &&
+        prefs.geminiApiKey.isBlank()
 
     val activeLocale = LocalActiveLocale.current
     val defaultVoiceLabel = stringResource(R.string.speech_engine_system_default)
+    val geminiVoiceLabel = stringResource(
+        R.string.speech_gemini_active_badge,
+        prefs.geminiTtsVoiceName
+    )
     val matchedSystemVoiceLabel = ttsCatalogState.voices
         .firstOrNull { it.name == prefs.ttsVoiceName }
         ?.localizedDisplayName(activeLocale)
     val activeVoiceLabel = remember(
+        prefs.useGeminiTts,
+        geminiVoiceLabel,
         prefs.activeCustomVoice,
         matchedSystemVoiceLabel,
         defaultVoiceLabel
     ) {
-        prefs.activeCustomVoice?.name
-            ?: matchedSystemVoiceLabel
-            ?: defaultVoiceLabel
+        if (prefs.useGeminiTts) {
+            geminiVoiceLabel
+        } else {
+            prefs.activeCustomVoice?.name
+                ?: matchedSystemVoiceLabel
+                ?: defaultVoiceLabel
+        }
     }
 
     val listState = rememberLazyListState()
@@ -283,14 +301,14 @@ fun ReaderScreen(
         wasVoicePlaying = isNowPlaying
     }
 
-    LaunchedEffect(book?.id, isPersianBookText, isTtsDisabled) {
-        if (book != null && !isTtsDisabled && isPersianBookText && !ttsCatalogState.isReady) {
+    LaunchedEffect(book?.id, isPersianBookText, isTtsDisabled, prefs.useGeminiTts) {
+        if (book != null && !isTtsDisabled && !prefs.useGeminiTts && isPersianBookText && !ttsCatalogState.isReady) {
             viewModel.refreshTtsCatalog()
         }
     }
 
-    LaunchedEffect(showPersianTtsAlert, isTtsDisabled) {
-        if (showPersianTtsAlert && !isTtsDisabled) {
+    LaunchedEffect(showPersianTtsAlert, isTtsDisabled, prefs.useGeminiTts) {
+        if (showPersianTtsAlert && !isTtsDisabled && !prefs.useGeminiTts) {
             chromeVisible = true
         }
     }
@@ -308,6 +326,7 @@ fun ReaderScreen(
     var showAiCompanionSheet by remember { mutableStateOf(false) }
     var showAiSettingsSheet by remember { mutableStateOf(false) }
     var pendingPassageTriple by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
+    var renamingSpeakerLabel by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(isTtsDisabled) {
         if (isTtsDisabled) {
@@ -491,6 +510,14 @@ fun ReaderScreen(
         if (uiState.snackbarMessage != null && !resolvedSnackbar.isNullOrBlank()) {
             snackbarHostState.showSnackbar(resolvedSnackbar)
             viewModel.consumeSnackbar()
+        }
+    }
+
+    val resolvedPlaybackError = playback.errorMessage?.asString()
+    LaunchedEffect(playback.errorMessage, resolvedPlaybackError) {
+        if (playback.errorMessage != null && !resolvedPlaybackError.isNullOrBlank()) {
+            chromeVisible = true
+            snackbarHostState.showSnackbar(resolvedPlaybackError)
         }
     }
 
@@ -928,6 +955,26 @@ fun ReaderScreen(
                         }
                     }
 
+                    val hasSpeakerLabels = remember(uiState.paragraphs) {
+                        uiState.paragraphs.any { !it.speakerLabel.isNullOrBlank() }
+                    }
+                    val speakerAccentMap = remember(uiState.paragraphs, readerColors, themeSpec) {
+                        val accents = listOf(
+                            readerColors.primaryAccent,
+                            readerColors.secondaryAccent,
+                            readerColors.aiAccent,
+                            themeSpec.tertiary
+                        )
+                        val map = LinkedHashMap<String, Color>()
+                        uiState.paragraphs.forEach { para ->
+                            val lbl = para.speakerLabel
+                            if (!lbl.isNullOrBlank() && !map.containsKey(lbl)) {
+                                map[lbl] = accents[map.size % accents.size]
+                            }
+                        }
+                        map
+                    }
+
                     LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -963,29 +1010,113 @@ fun ReaderScreen(
                     itemsIndexed(
                         items = uiState.paragraphs,
                         key = { _, p -> p.paragraphIndex }
-                    ) { _, paragraph ->
+                    ) { idx, paragraph ->
                         val activeWord = playback.activeWordIndex
                         val paragraphActiveWord = when {
                             activeWord < paragraph.startWordIndex -> -1
                             activeWord > paragraph.endWordIndex -> Int.MAX_VALUE
                             else -> activeWord
                         }
-                        SyncedParagraphText(
-                            paragraphIndex = paragraph.paragraphIndex,
-                            words = paragraph.words,
-                            activeWordIndex = paragraphActiveWord,
-                            highlightActiveWord = isVoiceActive,
-                            selectedRange = uiState.wordPopover?.selectedRange,
-                            activeDragHandle = activeDragHandle,
-                            savedHighlightRanges = savedHighlightRanges,
-                            selectionRegistry = selectionRegistry,
-                            textStyle = proseTextStyle,
-                            colors = readerColors,
-                            onWordTap = onWordTapStable,
-                            onWordLongPress = onWordLongPressStable,
-                            onWordSelectionDrag = onWordSelectionDragStable,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        val rawSpeaker = paragraph.speakerLabel
+                        val showSpeakerPill = hasSpeakerLabels &&
+                            !rawSpeaker.isNullOrBlank() &&
+                            (idx == 0 || uiState.paragraphs.getOrNull(idx - 1)?.speakerLabel != rawSpeaker)
+
+                        if (showSpeakerPill && rawSpeaker != null) {
+                            val speakerColor = speakerAccentMap[rawSpeaker] ?: readerColors.primaryAccent
+                            val speakerNumber = Regex("^Speaker\\s+(\\d+)$", RegexOption.IGNORE_CASE)
+                                .matchEntire(rawSpeaker.trim())
+                                ?.groupValues
+                                ?.getOrNull(1)
+                                ?.toIntOrNull()
+                            val speakerDisplayLabel = if (speakerNumber != null) {
+                                stringResource(
+                                    R.string.speaker_default_label,
+                                    formatLocalizedNumber(speakerNumber, activeLocale)
+                                )
+                            } else {
+                                rawSpeaker
+                            }
+                            val badgeCd = stringResource(R.string.speaker_badge_cd, speakerDisplayLabel)
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = speakerColor.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, speakerColor.copy(alpha = 0.42f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .clickable { renamingSpeakerLabel = rawSpeaker }
+                                        .semantics { contentDescription = badgeCd }
+                                        .testTag("speaker_badge_${paragraph.paragraphIndex}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.RecordVoiceOver,
+                                            contentDescription = null,
+                                            tint = speakerColor,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = speakerDisplayLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = speakerColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = null,
+                                            tint = speakerColor.copy(alpha = 0.75f),
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                }
+
+                                SyncedParagraphText(
+                                    paragraphIndex = paragraph.paragraphIndex,
+                                    words = paragraph.words,
+                                    activeWordIndex = paragraphActiveWord,
+                                    highlightActiveWord = isVoiceActive,
+                                    selectedRange = uiState.wordPopover?.selectedRange,
+                                    activeDragHandle = activeDragHandle,
+                                    savedHighlightRanges = savedHighlightRanges,
+                                    selectionRegistry = selectionRegistry,
+                                    textStyle = proseTextStyle,
+                                    colors = readerColors,
+                                    onWordTap = onWordTapStable,
+                                    onWordLongPress = onWordLongPressStable,
+                                    onWordSelectionDrag = onWordSelectionDragStable,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        } else {
+                            SyncedParagraphText(
+                                paragraphIndex = paragraph.paragraphIndex,
+                                words = paragraph.words,
+                                activeWordIndex = paragraphActiveWord,
+                                highlightActiveWord = isVoiceActive,
+                                selectedRange = uiState.wordPopover?.selectedRange,
+                                activeDragHandle = activeDragHandle,
+                                savedHighlightRanges = savedHighlightRanges,
+                                selectionRegistry = selectionRegistry,
+                                textStyle = proseTextStyle,
+                                colors = readerColors,
+                                onWordTap = onWordTapStable,
+                                onWordLongPress = onWordLongPressStable,
+                                onWordSelectionDrag = onWordSelectionDragStable,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
                 }
@@ -1085,7 +1216,7 @@ fun ReaderScreen(
                         },
                         onReadAloudFromHere = {
                             autoScrollPausedByUser = false
-                            if (!isPersianTtsUnavailable) {
+                            if (!isPersianTtsUnavailable && !isGeminiTtsKeyMissing && !prefs.useGeminiTts) {
                                 chromeVisible = false
                             }
                             viewModel.startSpeechPlayback(popover.startWordIndex)
@@ -1291,6 +1422,7 @@ fun ReaderScreen(
                                 currentMs = playback.currentPositionMs,
                                 durationMs = playback.durationMs,
                                 isPlaying = playback.isPlaying,
+                                isBuffering = playback.isBuffering,
                                 hasAudio = playback.hasAudio,
                                 isSpeechMode = playback.isSpeechMode,
                                 syncOffsetMs = playback.syncOffsetMs,
@@ -1313,7 +1445,7 @@ fun ReaderScreen(
                                 },
                                 onTogglePlayPause = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (!playback.isPlaying) {
+                                    if (!playback.isPlaying && !prefs.useGeminiTts) {
                                         autoScrollPausedByUser = false
                                         chromeVisible = false
                                     }
@@ -1350,7 +1482,7 @@ fun ReaderScreen(
                             onStartSpeech = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 autoScrollPausedByUser = false
-                                if (!isPersianTtsUnavailable) {
+                                if (!isPersianTtsUnavailable && !isGeminiTtsKeyMissing && !prefs.useGeminiTts) {
                                     chromeVisible = false
                                 }
                                 viewModel.startSpeechPlayback()
@@ -1455,15 +1587,19 @@ fun ReaderScreen(
             onSetUseSpeechSynthesis = viewModel::setUseSpeechSynthesis,
             onToggleSpeechPlayback = {
                 if (playback.isSpeechMode) {
-                    if (!playback.isPlaying && !isPersianTtsUnavailable) {
+                    if (!playback.isPlaying && !isPersianTtsUnavailable && !isGeminiTtsKeyMissing) {
                         showSpeechVoiceSheet = false
-                        chromeVisible = false
+                        if (!prefs.useGeminiTts) {
+                            chromeVisible = false
+                        }
                     }
                     viewModel.togglePlayPause()
                 } else {
-                    if (!isPersianTtsUnavailable) {
+                    if (!isPersianTtsUnavailable && !isGeminiTtsKeyMissing) {
                         showSpeechVoiceSheet = false
-                        chromeVisible = false
+                        if (!prefs.useGeminiTts) {
+                            chromeVisible = false
+                        }
                     }
                     viewModel.startSpeechPlayback()
                 }
@@ -1476,7 +1612,17 @@ fun ReaderScreen(
             onDeleteCustomVoice = viewModel::deleteCustomVoice,
             onPreviewVoice = viewModel::previewVoice,
             onStopPreview = viewModel::stopVoicePreview,
-            onDismiss = { showSpeechVoiceSheet = false }
+            onDismiss = { showSpeechVoiceSheet = false },
+            isBuffering = playback.isBuffering,
+            geminiPreviewingVoiceName = geminiPreviewingVoiceName,
+            onSelectUseGeminiTts = viewModel::setUseGeminiTts,
+            onSelectGeminiVoice = viewModel::selectGeminiTtsVoice,
+            onSelectGeminiStyle = viewModel::selectGeminiTtsStyle,
+            onPreviewGeminiVoice = viewModel::previewGeminiVoice,
+            onOpenAiSettings = {
+                showSpeechVoiceSheet = false
+                showAiSettingsSheet = true
+            }
         )
     }
 
@@ -1516,7 +1662,7 @@ fun ReaderScreen(
         )
     }
 
-    if (showPersianTtsAlert && !isTtsDisabled) {
+    if (showPersianTtsAlert && !isTtsDisabled && !prefs.useGeminiTts) {
         CadenceAlertDialog(
             onDismissRequest = viewModel::dismissPersianTtsUnavailablePrompt,
             containerColor = themeSpec.sheetBg,
@@ -1597,6 +1743,84 @@ fun ReaderScreen(
                 pendingPassageTriple = null
             },
             onDismiss = { pendingPassageTriple = null }
+        )
+    }
+
+    renamingSpeakerLabel?.let { oldSpeaker ->
+        var draftSpeakerName by remember(oldSpeaker) { mutableStateOf(oldSpeaker) }
+        val trimmedDraft = draftSpeakerName.trim()
+        CadenceAlertDialog(
+            onDismissRequest = { renamingSpeakerLabel = null },
+            containerColor = themeSpec.sheetBg,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.RecordVoiceOver,
+                    contentDescription = null,
+                    tint = themeSpec.primary
+                )
+            },
+            title = {
+                Text(
+                    text = stringResource(R.string.speaker_rename_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = draftSpeakerName,
+                    onValueChange = { draftSpeakerName = it },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.speaker_rename_placeholder),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = themeSpec.primary,
+                        unfocusedBorderColor = themeSpec.innerBorder
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("speaker_rename_input")
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = trimmedDraft.isNotEmpty() && trimmedDraft != oldSpeaker,
+                    onClick = {
+                        viewModel.renameSpeakerLabel(oldSpeaker, trimmedDraft)
+                        renamingSpeakerLabel = null
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("speaker_rename_save")
+                ) {
+                    Text(
+                        text = stringResource(R.string.speaker_rename_save),
+                        color = if (trimmedDraft.isNotEmpty() && trimmedDraft != oldSpeaker) {
+                            themeSpec.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        },
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { renamingSpeakerLabel = null },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text(
+                        text = stringResource(R.string.cancel),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            modifier = Modifier.testTag("speaker_rename_dialog")
         )
     }
 }
@@ -2112,6 +2336,7 @@ private fun FrostedWaveformPlayerDeck(
     currentMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
+    isBuffering: Boolean = false,
     hasAudio: Boolean,
     isSpeechMode: Boolean,
     syncOffsetMs: Long,
@@ -2402,18 +2627,28 @@ private fun FrostedWaveformPlayerDeck(
                             .size(58.dp)
                             .testTag("reader_play_pause_button")
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) {
-                                stringResource(R.string.reader_pause)
-                            } else {
-                                stringResource(R.string.reader_play)
-                            },
-                            tint = Color.White,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(32.dp)
-                        )
+                        if (isSpeechMode && isBuffering) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.6.dp,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(26.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) {
+                                    stringResource(R.string.reader_pause)
+                                } else {
+                                    stringResource(R.string.reader_play)
+                                },
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(32.dp)
+                            )
+                        }
                     }
                 }
 

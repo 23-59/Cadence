@@ -206,6 +206,9 @@ interface CadenceDao {
     @Query("SELECT * FROM synced_words WHERE bookId = :bookId ORDER BY wordIndex ASC")
     suspend fun getWordsForBook(bookId: Long): List<SyncedWordEntity>
 
+    @Query("UPDATE synced_words SET speakerLabel = :newLabel WHERE bookId = :bookId AND speakerLabel = :oldLabel")
+    suspend fun renameSpeakerLabel(bookId: Long, oldLabel: String, newLabel: String)
+
     @Query("SELECT * FROM saved_passages ORDER BY createdAt DESC")
     fun observeAllSavedPassages(): Flow<List<SavedPassageEntity>>
 

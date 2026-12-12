@@ -622,5 +622,40 @@
     <string name="sync_offset_slider_cd">نوار لغزنده اختلاف زمان همگام‌سازی</string>
     <string name="audio_sync_offset_card_title">اختلاف زمانی زنده هایلایت</string>
     <string name="audio_sync_offset_card_desc">هایلایت واژه‌ها را بدون پیاده‌سازی مجدد جلو (+) یا عقب (−) ببرید.</string>
-</resources>
 
+    <!-- جمینای ۳.۸ فلش گویا و انتخاب موتور صدا -->
+    <string name="speech_mode_section_title">موتور گویندگی</string>
+    <string name="speech_mode_gemini_ai">جمینای ۳.۸ فلش گویا</string>
+    <string name="speech_mode_system">صداهای دستگاه</string>
+    <string name="speech_gemini_active_badge">جمینای · %1$s</string>
+    <string name="speech_gemini_style_title">سبک روایت</string>
+    <string name="speech_gemini_style_natural">طبیعی</string>
+    <string name="speech_gemini_style_calm">آرام</string>
+    <string name="speech_gemini_style_expressive">پراحساس</string>
+    <string name="speech_gemini_style_study">آموزشی</string>
+    <string name="speech_gemini_voices_title">صداهای استودیویی جمینای</string>
+    <string name="speech_gemini_voice_warm">لحن گرم</string>
+    <string name="speech_gemini_voice_crisp">لحن شفاف</string>
+    <string name="speech_gemini_key_required_title">کلید جمینای مورد نیاز است</string>
+    <string name="speech_gemini_key_required_body">برای پخش روایت جمینای ۳.۸ فلش گویا، کلید جمینای را در تنظیمات هوش مصنوعی وارد کنید.</string>
+    <string name="speech_gemini_open_ai_settings">باز کردن تنظیمات هوش مصنوعی</string>
+    <string name="speech_gemini_buffering">در حال تولید صدا…</string>
+    <string name="gemini_error_tts_failed">تولید صدای جمینای ناموفق بود. لطفاً دوباره تلاش کنید.</string>
+
+    <!-- برچسب گویندگان و پنجره تغییر نام -->
+    <string name="speaker_default_label">گوینده %1$s</string>
+    <string name="speaker_rename_title">تغییر نام گوینده</string>
+    <string name="speaker_rename_placeholder">نام گوینده (مثلاً مجری، سارا)</string>
+    <string name="speaker_rename_save">ذخیره نام</string>
+    <string name="speaker_badge_cd">برای تغییر نام %1$s ضربه بزنید</string>
+    <string name="speaker_renamed_snackbar">نام به %1$s تغییر یافت</string>
+
+    <!-- مسیربندی خودکار مدل‌های هوش مصنوعی -->
+    <string name="ai_pipeline_section_title">مسیربندی خودکار مدل‌ها</string>
+    <string name="ai_pipeline_transcribe_title">پیاده‌سازی صوت</string>
+    <string name="ai_pipeline_transcribe_desc">زمان‌بندی واژه‌ها و برچسب گویندگان</string>
+    <string name="ai_pipeline_tts_title">گویندگی هوش مصنوعی</string>
+    <string name="ai_pipeline_tts_desc">صداهای طبیعی و پراحساس استودیویی</string>
+    <string name="ai_pipeline_companion_title">استخراج متن، دستیار و همگام‌سازی</string>
+    <string name="ai_pipeline_companion_desc">از مدل فلش یا پرو انتخابی شما استفاده می‌کند</string>
+</resources>

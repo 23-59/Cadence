@@ -622,5 +622,40 @@
     <string name="sync_offset_slider_cd">Sync timing offset slider</string>
     <string name="audio_sync_offset_card_title">Live Highlight Timing Offset</string>
     <string name="audio_sync_offset_card_desc">Nudge word highlights earlier (+) or later (−) without re-transcribing.</string>
-</resources>
 
+    <!-- Gemini 3.8 Flash TTS & Voice Engine Mode -->
+    <string name="speech_mode_section_title">Voice Engine</string>
+    <string name="speech_mode_gemini_ai">Gemini 3.8 Flash TTS</string>
+    <string name="speech_mode_system">Device Voices</string>
+    <string name="speech_gemini_active_badge">Gemini · %1$s</string>
+    <string name="speech_gemini_style_title">Narration Style</string>
+    <string name="speech_gemini_style_natural">Natural</string>
+    <string name="speech_gemini_style_calm">Calm</string>
+    <string name="speech_gemini_style_expressive">Expressive</string>
+    <string name="speech_gemini_style_study">Study</string>
+    <string name="speech_gemini_voices_title">Gemini Studio Voices</string>
+    <string name="speech_gemini_voice_warm">Warm tone</string>
+    <string name="speech_gemini_voice_crisp">Crisp tone</string>
+    <string name="speech_gemini_key_required_title">Gemini Key Required</string>
+    <string name="speech_gemini_key_required_body">Add your Gemini key in AI Settings to stream Gemini 3.8 Flash TTS narration.</string>
+    <string name="speech_gemini_open_ai_settings">Open AI Settings</string>
+    <string name="speech_gemini_buffering">Synthesizing audio…</string>
+    <string name="gemini_error_tts_failed">Gemini voice narration failed. Please try again.</string>
+
+    <!-- Speaker Diarization Badges & Rename Dialog -->
+    <string name="speaker_default_label">Speaker %1$s</string>
+    <string name="speaker_rename_title">Rename Speaker</string>
+    <string name="speaker_rename_placeholder">Speaker name (e.g., Host, Sara)</string>
+    <string name="speaker_rename_save">Save Name</string>
+    <string name="speaker_badge_cd">Tap to rename %1$s</string>
+    <string name="speaker_renamed_snackbar">Renamed to %1$s</string>
+
+    <!-- Automatic Pipeline Model Routing -->
+    <string name="ai_pipeline_section_title">Automatic Model Routing</string>
+    <string name="ai_pipeline_transcribe_title">Audio Transcription</string>
+    <string name="ai_pipeline_transcribe_desc">Word timestamps &amp; speaker labels</string>
+    <string name="ai_pipeline_tts_title">AI Voice Narration</string>
+    <string name="ai_pipeline_tts_desc">Natural &amp; expressive studio voices</string>
+    <string name="ai_pipeline_companion_title">PDF, Companion &amp; Text Sync</string>
+    <string name="ai_pipeline_companion_desc">Uses your selected Flash or Pro engine below</string>
+</resources>

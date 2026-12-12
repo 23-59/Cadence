@@ -241,6 +241,17 @@ class CadenceRepository(
         }
     }
 
+    suspend fun renameSpeakerLabel(bookId: Long, oldLabel: String, newLabel: String) {
+        if (bookId in deletedBookIds) return
+        val cleanedOld = oldLabel.trim()
+        val cleanedNew = newLabel.trim()
+        if (cleanedOld.isEmpty() || cleanedNew.isEmpty() || cleanedOld == cleanedNew) return
+        withContext(Dispatchers.IO) {
+            if (bookId in deletedBookIds) return@withContext
+            dao.renameSpeakerLabel(bookId = bookId, oldLabel = cleanedOld, newLabel = cleanedNew)
+        }
+    }
+
     suspend fun deleteBook(book: BookEntity) = withContext(Dispatchers.IO) {
         deletedBookIds.add(book.id)
         dao.deleteBookById(book.id)

@@ -70,7 +70,8 @@ data class SyncedWordEntity(
     val paragraphIndex: Int,
     val text: String,
     val startMs: Long,
-    val endMs: Long
+    val endMs: Long,
+    val speakerLabel: String? = null
 )
 
 @Entity(

@@ -271,6 +271,61 @@ class LocalizationAndFormatTest {
             val value = faEntries[key].orEmpty()
             assertTrue("Expected Persian characters in '$key': $value", persianRegex.containsMatchIn(value))
         }
+
+        val geminiTtsSpeakerAndRoutingKeys = listOf(
+            "speech_mode_section_title",
+            "speech_mode_gemini_ai",
+            "speech_mode_system",
+            "speech_gemini_active_badge",
+            "speech_gemini_style_title",
+            "speech_gemini_style_natural",
+            "speech_gemini_style_calm",
+            "speech_gemini_style_expressive",
+            "speech_gemini_style_study",
+            "speech_gemini_voices_title",
+            "speech_gemini_voice_warm",
+            "speech_gemini_voice_crisp",
+            "speech_gemini_key_required_title",
+            "speech_gemini_key_required_body",
+            "speech_gemini_open_ai_settings",
+            "speech_gemini_buffering",
+            "gemini_error_tts_failed",
+            "speaker_default_label",
+            "speaker_rename_title",
+            "speaker_rename_placeholder",
+            "speaker_rename_save",
+            "speaker_badge_cd",
+            "speaker_renamed_snackbar",
+            "ai_pipeline_section_title",
+            "ai_pipeline_transcribe_title",
+            "ai_pipeline_transcribe_desc",
+            "ai_pipeline_tts_title",
+            "ai_pipeline_tts_desc",
+            "ai_pipeline_companion_title",
+            "ai_pipeline_companion_desc"
+        )
+        geminiTtsSpeakerAndRoutingKeys.forEach { key ->
+            val value = faEntries[key].orEmpty()
+            assertTrue("Expected Persian characters in '$key': $value", persianRegex.containsMatchIn(value))
+            forbiddenEnglishTokens.forEach { token ->
+                assertFalse(
+                    "Found untranslated token '$token' in Persian '$key': $value",
+                    value.contains(token, ignoreCase = true)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun geminiTtsStyleOption_fromKey_roundTripsAllStyles() {
+        assertEquals(4, com.example.data.preferences.GeminiTtsStyleOption.entries.size)
+        com.example.data.preferences.GeminiTtsStyleOption.entries.forEach { style ->
+            assertEquals(style, com.example.data.preferences.GeminiTtsStyleOption.fromKey(style.storageKey))
+        }
+        assertEquals(
+            com.example.data.preferences.GeminiTtsStyleOption.NATURAL,
+            com.example.data.preferences.GeminiTtsStyleOption.fromKey("unknown_style")
+        )
     }
 
     @Test

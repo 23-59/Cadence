@@ -52,7 +52,8 @@ object WordEditHelper {
                             paragraphIndex = template.paragraphIndex,
                             text = token,
                             startMs = 0L,
-                            endMs = 0L
+                            endMs = 0L,
+                            speakerLabel = template.speakerLabel
                         )
                     )
                 } else {
@@ -75,7 +76,8 @@ object WordEditHelper {
                             paragraphIndex = template.paragraphIndex,
                             text = token,
                             startMs = s,
-                            endMs = e
+                            endMs = e,
+                            speakerLabel = template.speakerLabel
                         )
                     )
                 }

@@ -21,6 +21,7 @@ import kotlin.math.abs
 
 data class PlaybackSnapshot(
     val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val activeWordIndex: Int = 0,

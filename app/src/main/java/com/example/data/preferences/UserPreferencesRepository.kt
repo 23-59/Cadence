@@ -113,6 +113,45 @@ enum class GeminiModelOption(
     }
 }
 
+object GeminiPipelineModels {
+    const val TRANSCRIBE_PRIMARY = "gemini-3.5-transcribe"
+    const val TRANSCRIBE_SECONDARY = "gemini-transcribe-1"
+    const val FLASH_TTS = "gemini-3.8-flash-tts"
+}
+
+enum class GeminiTtsStyleOption(
+    val storageKey: String,
+    val promptCue: String
+) {
+    NATURAL("natural", ""),
+    CALM("calm", "Speak calmly, softly, and steadily at a soothing audiobook pace: "),
+    EXPRESSIVE("expressive", "Speak expressively with rich storytelling warmth and clarity: "),
+    STUDY("study", "Speak crisply and clearly with deliberate pacing for study: ");
+
+    companion object {
+        fun fromKey(key: String?): GeminiTtsStyleOption =
+            entries.firstOrNull { it.storageKey == key } ?: NATURAL
+    }
+}
+
+data class GeminiTtsVoicePreset(
+    val voiceName: String,
+    val isWarmTone: Boolean
+)
+
+val GeminiFlashTtsVoices: List<GeminiTtsVoicePreset> = listOf(
+    GeminiTtsVoicePreset("Kore", isWarmTone = false),
+    GeminiTtsVoicePreset("Puck", isWarmTone = true),
+    GeminiTtsVoicePreset("Aoede", isWarmTone = true),
+    GeminiTtsVoicePreset("Charon", isWarmTone = false),
+    GeminiTtsVoicePreset("Fenrir", isWarmTone = true),
+    GeminiTtsVoicePreset("Zephyr", isWarmTone = false),
+    GeminiTtsVoicePreset("Leda", isWarmTone = true),
+    GeminiTtsVoicePreset("Orus", isWarmTone = false),
+    GeminiTtsVoicePreset("Sulafat", isWarmTone = true),
+    GeminiTtsVoicePreset("Achird", isWarmTone = true)
+)
+
 enum class CadenceHapticMode(val storageKey: String) {
     WORD_BY_WORD("word_by_word"),
     PHRASE_BEATS("phrase_beats"),
@@ -152,6 +191,9 @@ data class UserPreferences(
     val insightsFirstTrackedAtMs: Long = 0L,
     val geminiApiKey: String = "",
     val geminiModel: GeminiModelOption = GeminiModelOption.GEMINI_2_5_FLASH,
+    val useGeminiTts: Boolean = false,
+    val geminiTtsVoiceName: String = DEFAULT_GEMINI_TTS_VOICE,
+    val geminiTtsStyle: GeminiTtsStyleOption = GeminiTtsStyleOption.NATURAL,
     val ttsEnginePackage: String = "",
     val ttsVoiceName: String = "",
     val ttsPitch: Float = 1.0f,
@@ -171,6 +213,7 @@ data class UserPreferences(
         const val MIN_ACTIVE_WORD_SCALE = 1.0f
         const val MAX_ACTIVE_WORD_SCALE = 1.4f
         const val INSIGHTS_UNLOCK_DELAY_MS = 24L * 60L * 60L * 1000L
+        const val DEFAULT_GEMINI_TTS_VOICE = "Kore"
     }
 }
 
@@ -195,6 +238,9 @@ class UserPreferencesRepository(private val context: Context) {
         val INSIGHTS_FIRST_TRACKED_AT_MS = longPreferencesKey("insights_first_tracked_at_ms")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val GEMINI_MODEL = stringPreferencesKey("gemini_model")
+        val USE_GEMINI_TTS = booleanPreferencesKey("use_gemini_tts")
+        val GEMINI_TTS_VOICE_NAME = stringPreferencesKey("gemini_tts_voice_name")
+        val GEMINI_TTS_STYLE = stringPreferencesKey("gemini_tts_style")
         val TTS_ENGINE_PACKAGE = stringPreferencesKey("tts_engine_package")
         val TTS_VOICE_NAME = stringPreferencesKey("tts_voice_name")
         val TTS_PITCH = floatPreferencesKey("tts_pitch")
@@ -207,6 +253,12 @@ class UserPreferencesRepository(private val context: Context) {
         val customVoices = parseCustomVoices(prefs[Keys.CUSTOM_VOICES_JSON])
         val activeCustomId = prefs[Keys.ACTIVE_CUSTOM_VOICE_ID]?.takeIf { id ->
             id.isNotBlank() && customVoices.any { it.id == id }
+        }
+        val rawGeminiVoice = prefs[Keys.GEMINI_TTS_VOICE_NAME]?.trim().orEmpty()
+        val resolvedGeminiVoice = if (GeminiFlashTtsVoices.any { it.voiceName == rawGeminiVoice }) {
+            rawGeminiVoice
+        } else {
+            UserPreferences.DEFAULT_GEMINI_TTS_VOICE
         }
         UserPreferences(
             appThemePalette = AppThemePalette.fromKey(prefs[Keys.APP_THEME_PALETTE]),
@@ -237,6 +289,9 @@ class UserPreferencesRepository(private val context: Context) {
             insightsFirstTrackedAtMs = prefs[Keys.INSIGHTS_FIRST_TRACKED_AT_MS] ?: 0L,
             geminiApiKey = prefs[Keys.GEMINI_API_KEY]?.trim().orEmpty(),
             geminiModel = GeminiModelOption.fromKey(prefs[Keys.GEMINI_MODEL]),
+            useGeminiTts = prefs[Keys.USE_GEMINI_TTS] ?: false,
+            geminiTtsVoiceName = resolvedGeminiVoice,
+            geminiTtsStyle = GeminiTtsStyleOption.fromKey(prefs[Keys.GEMINI_TTS_STYLE]),
             ttsEnginePackage = prefs[Keys.TTS_ENGINE_PACKAGE]?.trim().orEmpty(),
             ttsVoiceName = prefs[Keys.TTS_VOICE_NAME]?.trim().orEmpty(),
             ttsPitch = (prefs[Keys.TTS_PITCH] ?: 1.0f).coerceIn(0.6f, 1.6f),
@@ -363,6 +418,30 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setGeminiModel(model: GeminiModelOption) {
         context.cadenceDataStore.edit { it[Keys.GEMINI_MODEL] = model.storageKey }
+    }
+
+    suspend fun setUseGeminiTts(enabled: Boolean) {
+        context.cadenceDataStore.edit { it[Keys.USE_GEMINI_TTS] = enabled }
+    }
+
+    suspend fun setGeminiTtsVoiceName(voiceName: String) {
+        val cleaned = voiceName.trim()
+        val resolved = if (GeminiFlashTtsVoices.any { it.voiceName == cleaned }) {
+            cleaned
+        } else {
+            UserPreferences.DEFAULT_GEMINI_TTS_VOICE
+        }
+        context.cadenceDataStore.edit {
+            it[Keys.GEMINI_TTS_VOICE_NAME] = resolved
+            it[Keys.USE_GEMINI_TTS] = true
+        }
+    }
+
+    suspend fun setGeminiTtsStyle(style: GeminiTtsStyleOption) {
+        context.cadenceDataStore.edit {
+            it[Keys.GEMINI_TTS_STYLE] = style.storageKey
+            it[Keys.USE_GEMINI_TTS] = true
+        }
     }
 
     suspend fun setTtsEnginePackage(enginePackage: String) {

@@ -1520,6 +1520,7 @@ fun ReaderScreen(
             state = uiState.aiCompanionState,
             geminiApiKeySet = prefs.geminiApiKey.isNotBlank(),
             currentModel = prefs.geminiModel,
+            onSelectModel = viewModel::setGeminiModel,
             onOpenAiSettings = { showAiSettingsSheet = true },
             onDismiss = { showAiCompanionSheet = false },
             onRunAction = viewModel::runAiCompanionAction
@@ -1530,10 +1531,8 @@ fun ReaderScreen(
         val connectionTestState by viewModel.geminiConnectionTestState.collectAsStateWithLifecycle()
         GeminiAiSettingsSheet(
             currentApiKey = prefs.geminiApiKey,
-            currentModel = prefs.geminiModel,
             connectionTestState = connectionTestState,
             onSaveApiKey = viewModel::setGeminiApiKey,
-            onSelectModel = viewModel::setGeminiModel,
             onTestConnection = viewModel::testGeminiConnection,
             onResetConnectionTest = viewModel::resetGeminiConnectionTest,
             onDismiss = { showAiSettingsSheet = false }

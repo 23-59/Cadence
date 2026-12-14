@@ -145,9 +145,8 @@ class GeminiTranscriptionClient {
         private const val FILES_UPLOAD_URL = "https://generativelanguage.googleapis.com/upload/v1beta/files"
         private const val FILES_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         private const val MAX_INLINE_BYTES = 19L * 1024L * 1024L
-        private const val SINGLE_CHUNK_FAST_PATH_MS = 32_000L
-        private const val CHUNK_REQUEST_TIMEOUT_MS = 180_000L
-        private const val FILES_API_REQUEST_TIMEOUT_MS = 300_000L
+        private const val CHUNK_REQUEST_TIMEOUT_MS = 240_000L
+        private const val FILES_API_REQUEST_TIMEOUT_MS = 600_000L
         private const val PDF_REQUEST_TIMEOUT_MS = 120_000L
         private const val TTS_REQUEST_TIMEOUT_MS = 60_000L
         private const val CONNECTION_TEST_TIMEOUT_MS = 15_000L
@@ -437,7 +436,7 @@ class GeminiTranscriptionClient {
         providedText: String?,
         durationMs: Long,
         apiKey: String,
-        model: GeminiModelOption,
+        @Suppress("UNUSED_PARAMETER") model: GeminiModelOption = GeminiModelOption.FLASH_LITE,
         hints: TranscriptionHints = TranscriptionHints(),
         onStage: (TranscriptionStage) -> Unit,
         onProgress: (completedChunks: Int, totalChunks: Int) -> Unit = { _, _ -> },
@@ -473,81 +472,29 @@ class GeminiTranscriptionClient {
                 }
             }
 
-            // Only bypass local 24 kHz WAV chunking when aligning user-provided text on a short inline clip.
-            // Custom audio transcription always runs through AudioChunker + two-pass verbatim audit.
-            val canUseSingleClipFastPath =
-                exactWords != null &&
-                    durationMs in 1L..SINGLE_CHUNK_FAST_PATH_MS &&
-                    audioFile.length() <= MAX_INLINE_BYTES
+            // Always route text-audio alignment automatically to the latest Flash-Lite model,
+            // while custom audio transcription routes to dedicated Gemini 3.5 Transcribe.
+            val alignmentModel = GeminiModelOption.FLASH_LITE
 
-            if (canUseSingleClipFastPath) {
-                try {
-                    val singleResult = processSingleInlineAudio(
-                        audioFile = audioFile,
-                        mimeType = mimeType,
-                        exactWords = exactWords,
-                        durationMs = durationMs,
-                        apiKey = cleanedKey,
-                        model = model,
-                        hints = hints,
-                        onStage = onStage
-                    )
-                    return@withContext Result.success(singleResult)
-                } catch (_: MaxTokensTruncatedException) {
-                    Log.w(TAG, "Fast path hit MAX_TOKENS; falling back to chunked processing")
-                }
-            }
+            // Fast single-pass on-device speech-envelope scan (zero temp chunk files, zero API calls)
+            // so timestamps stay tightly calibrated to acoustic voiced/silence boundaries.
+            val localEnvelope = runCatching { AudioChunker.analyzeAudioEnvelope(audioFile) }.getOrNull()
+            val effectiveDurationMs = maxOf(durationMs, localEnvelope?.durationMs ?: 0L)
+            val speechProfile = localEnvelope?.speechProfile
 
-            var chunkPlan: ChunkedAudioPlan? = null
+            // Always send the whole audio (and full text when aligning) in a SINGLE API request
+            // to avoid burning per-day / per-minute rate limits across artificial chunk splits.
             try {
-                chunkPlan = AudioChunker.chunkToWav(
-                    audioFile = audioFile,
-                    cacheParentDir = workingCacheDir
-                )
-                val plan = chunkPlan
-                val effectiveDurationMs = maxOf(durationMs, plan.totalDurationMs)
-                val result = if (exactWords != null) {
-                    alignChunkedAudio(
-                        chunks = plan.chunks,
-                        tempDir = plan.tempDir ?: workingCacheDir,
-                        exactWords = exactWords,
-                        totalDurationMs = effectiveDurationMs,
-                        apiKey = cleanedKey,
-                        model = model,
-                        onStage = onStage,
-                        onProgress = onProgress
-                    )
-                } else {
-                    transcribeChunkedAudio(
-                        chunks = plan.chunks,
-                        tempDir = plan.tempDir ?: workingCacheDir,
-                        totalDurationMs = effectiveDurationMs,
-                        apiKey = cleanedKey,
-                        model = model,
-                        hints = hints,
-                        onStage = onStage,
-                        onProgress = onProgress
-                    )
-                }
-                return@withContext Result.success(result)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (chunkErr: Exception) {
-                // Only fall back to single-shot inline / Files API if chunking itself failed
-                // before any Gemini API call failed with an actionable API error.
-                if (chunkPlan != null || chunkErr is LocalizedAppException) {
-                    throw chunkErr
-                }
-                Log.w(TAG, "On-device audio chunking failed; falling back to direct/Files API upload", chunkErr)
-                val fallbackResult = if (audioFile.length() <= MAX_INLINE_BYTES) {
+                val singleResult = if (audioFile.length() <= MAX_INLINE_BYTES) {
                     processSingleInlineAudio(
                         audioFile = audioFile,
                         mimeType = mimeType,
                         exactWords = exactWords,
-                        durationMs = durationMs,
+                        durationMs = effectiveDurationMs,
                         apiKey = cleanedKey,
-                        model = model,
+                        model = alignmentModel,
                         hints = hints,
+                        speechProfile = speechProfile,
                         onStage = onStage
                     )
                 } else {
@@ -555,23 +502,49 @@ class GeminiTranscriptionClient {
                         audioFile = audioFile,
                         mimeType = mimeType,
                         exactWords = exactWords,
-                        durationMs = durationMs,
+                        durationMs = effectiveDurationMs,
                         apiKey = cleanedKey,
-                        model = model,
+                        model = alignmentModel,
                         hints = hints,
+                        speechProfile = speechProfile,
                         onStage = onStage
                     )
                 }
-                return@withContext Result.success(fallbackResult)
-            } finally {
-                chunkPlan?.cleanup()
+                return@withContext Result.success(singleResult)
+            } catch (overflow: MaxTokensTruncatedException) {
+                if (exactWords == null) {
+                    throw overflow
+                }
+                Log.w(TAG, "Single-request alignment hit MAX_TOKENS on very large book; falling back to chunked alignment")
+                var chunkPlan: ChunkedAudioPlan? = null
+                try {
+                    chunkPlan = AudioChunker.chunkToWav(
+                        audioFile = audioFile,
+                        cacheParentDir = workingCacheDir
+                    )
+                    val plan = chunkPlan
+                    val chunkDurationMs = maxOf(effectiveDurationMs, plan.totalDurationMs)
+                    val chunkedResult = alignChunkedAudio(
+                        chunks = plan.chunks,
+                        tempDir = plan.tempDir ?: workingCacheDir,
+                        exactWords = exactWords,
+                        totalDurationMs = chunkDurationMs,
+                        apiKey = cleanedKey,
+                        model = alignmentModel,
+                        onStage = onStage,
+                        onProgress = onProgress
+                    )
+                    return@withContext Result.success(chunkedResult)
+                } finally {
+                    chunkPlan?.cleanup()
+                }
             }
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Audio transcription timed out", e)
             Result.failure(
                 LocalizedAppException(
                     UiText.Res(R.string.gemini_error_transcription_timeout),
-                    "Gemini transcription timed out. Check your connection or try another model in AI Settings."
+                    "Gemini transcription timed out. Check your connection or try again later."
                 )
             )
         } catch (e: SocketTimeoutException) {
@@ -579,7 +552,7 @@ class GeminiTranscriptionClient {
             Result.failure(
                 LocalizedAppException(
                     UiText.Res(R.string.gemini_error_transcription_timeout),
-                    "Gemini transcription timed out. Check your connection or try another model in AI Settings."
+                    "Gemini transcription timed out. Check your connection or try again later."
                 )
             )
         } catch (e: CancellationException) {
@@ -611,6 +584,7 @@ class GeminiTranscriptionClient {
         apiKey: String,
         model: GeminiModelOption,
         hints: TranscriptionHints,
+        speechProfile: ChunkSpeechProfile? = null,
         onStage: (TranscriptionStage) -> Unit
     ): TranscriptionResult {
         val audioBytes = audioFile.readBytes()
@@ -625,7 +599,7 @@ class GeminiTranscriptionClient {
                 schema = buildAlignmentSchemaJson(),
                 temperature = 0.0,
                 model = model,
-                highAccuracyThinking = true
+                highAccuracyThinking = false
             )
             onStage(TranscriptionStage.UPLOADING)
             onStage(TranscriptionStage.TRANSCRIBING)
@@ -638,10 +612,16 @@ class GeminiTranscriptionClient {
             if (payload.finishReason == "MAX_TOKENS") {
                 throw MaxTokensTruncatedException()
             }
-            return alignWordsFromJson(stripJsonFence(payload.text), exactWords, durationMs)
+            onStage(TranscriptionStage.AUDITING)
+            return alignWordsFromJson(
+                rawJson = stripJsonFence(payload.text),
+                exactWords = exactWords,
+                durationMs = durationMs,
+                speechProfile = speechProfile
+            )
         }
 
-        // Dedicated Gemini 3.5 Transcribe inline fallback with word timestamps + speaker labels
+        // Dedicated Gemini 3.5 Transcribe single-request transcription with word timestamps + speaker labels
         onStage(TranscriptionStage.UPLOADING)
         onStage(TranscriptionStage.TRANSCRIBING)
         val audioPart = JSONObject().apply {
@@ -663,8 +643,19 @@ class GeminiTranscriptionClient {
             hints = hints,
             allowEmpty = false
         )
-        val sanitized = sanitizeTimestamps(parsed.words, durationMs)
-        val finalDuration = maxOf(durationMs, sanitized.lastOrNull()?.endMs ?: 0L)
+        val rawEnd = parsed.words.lastOrNull()?.endMs ?: 0L
+        val targetDuration = maxOf(durationMs, rawEnd)
+        val calibrated = if (speechProfile != null && targetDuration > 0L) {
+            AcousticTimestampCalibrator.calibrateChunkWords(
+                words = parsed.words,
+                chunkDurationMs = targetDuration,
+                profile = speechProfile
+            )
+        } else {
+            parsed.words
+        }
+        val sanitized = sanitizeTimestamps(calibrated, targetDuration)
+        val finalDuration = maxOf(targetDuration, sanitized.lastOrNull()?.endMs ?: 0L)
         return TranscriptionResult(
             suggestedTitle = parsed.suggestedTitle,
             words = sanitized,
@@ -680,6 +671,7 @@ class GeminiTranscriptionClient {
         apiKey: String,
         model: GeminiModelOption,
         hints: TranscriptionHints,
+        speechProfile: ChunkSpeechProfile? = null,
         onStage: (TranscriptionStage) -> Unit
     ): TranscriptionResult {
         onStage(TranscriptionStage.UPLOADING)
@@ -711,7 +703,16 @@ class GeminiTranscriptionClient {
                     bodyJson = bodyJson,
                     timeoutMs = FILES_API_REQUEST_TIMEOUT_MS
                 )
-                return alignWordsFromJson(stripJsonFence(payload.text), exactWords, durationMs)
+                if (payload.finishReason == "MAX_TOKENS") {
+                    throw MaxTokensTruncatedException()
+                }
+                onStage(TranscriptionStage.AUDITING)
+                return alignWordsFromJson(
+                    rawJson = stripJsonFence(payload.text),
+                    exactWords = exactWords,
+                    durationMs = durationMs,
+                    speechProfile = speechProfile
+                )
             }
 
             val audioPart = JSONObject().apply {
@@ -733,8 +734,19 @@ class GeminiTranscriptionClient {
                 hints = hints,
                 allowEmpty = false
             )
-            val sanitized = sanitizeTimestamps(parsed.words, durationMs)
-            val finalDuration = maxOf(durationMs, sanitized.lastOrNull()?.endMs ?: 0L)
+            val rawEnd = parsed.words.lastOrNull()?.endMs ?: 0L
+            val targetDuration = maxOf(durationMs, rawEnd)
+            val calibrated = if (speechProfile != null && targetDuration > 0L) {
+                AcousticTimestampCalibrator.calibrateChunkWords(
+                    words = parsed.words,
+                    chunkDurationMs = targetDuration,
+                    profile = speechProfile
+                )
+            } else {
+                parsed.words
+            }
+            val sanitized = sanitizeTimestamps(calibrated, targetDuration)
+            val finalDuration = maxOf(targetDuration, sanitized.lastOrNull()?.endMs ?: 0L)
             return TranscriptionResult(
                 suggestedTitle = parsed.suggestedTitle,
                 words = sanitized,
@@ -742,138 +754,6 @@ class GeminiTranscriptionClient {
             )
         } finally {
             deleteGeminiFileQuietly(uploaded.name, apiKey)
-        }
-    }
-
-    private suspend fun transcribeChunkedAudio(
-        chunks: List<AudioChunk>,
-        tempDir: File,
-        totalDurationMs: Long,
-        apiKey: String,
-        model: GeminiModelOption,
-        hints: TranscriptionHints,
-        onStage: (TranscriptionStage) -> Unit,
-        onProgress: (Int, Int) -> Unit
-    ): TranscriptionResult {
-        onStage(TranscriptionStage.UPLOADING)
-        onStage(TranscriptionStage.TRANSCRIBING)
-        onProgress(0, chunks.size)
-
-        val collectedSegments = mutableListOf<ChunkTranscriptSegment>()
-
-        for (index in chunks.indices) {
-            coroutineContext.ensureActive()
-            val chunk = chunks[index]
-            onStage(TranscriptionStage.TRANSCRIBING)
-            val chunkSegments = transcribeChunkWithAdaptiveSplit(
-                chunk = chunk,
-                tempDir = tempDir,
-                isMultiChunk = chunks.size > 1,
-                apiKey = apiKey,
-                hints = hints,
-                onStage = onStage,
-                splitDepth = 0
-            )
-            collectedSegments.addAll(chunkSegments)
-            onProgress(index + 1, chunks.size)
-        }
-
-        return mergeChunkTranscripts(collectedSegments, totalDurationMs)
-    }
-
-    private suspend fun transcribeChunkWithAdaptiveSplit(
-        chunk: AudioChunk,
-        tempDir: File,
-        isMultiChunk: Boolean,
-        apiKey: String,
-        hints: TranscriptionHints,
-        onStage: (TranscriptionStage) -> Unit,
-        splitDepth: Int
-    ): List<ChunkTranscriptSegment> {
-        coroutineContext.ensureActive()
-        val audioBytes = chunk.file.readBytes()
-        val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
-
-        suspend fun splitAndRecurse(): List<ChunkTranscriptSegment>? {
-            if (splitDepth >= 2 || chunk.durationMs < 14_000L) return null
-            val halves = AudioChunker.splitWavChunkInHalf(
-                chunk = chunk,
-                outputDir = tempDir,
-                overlapMs = 2_000L
-            )
-            if (halves.isNullOrEmpty()) return null
-            Log.w(TAG, "Splitting chunk at ${chunk.startMs}ms into ${halves.size} halves (depth=$splitDepth)")
-            return try {
-                val out = mutableListOf<ChunkTranscriptSegment>()
-                halves.forEach { half ->
-                    onStage(TranscriptionStage.TRANSCRIBING)
-                    val halfSegs = transcribeChunkWithAdaptiveSplit(
-                        chunk = half,
-                        tempDir = tempDir,
-                        isMultiChunk = true,
-                        apiKey = apiKey,
-                        hints = hints,
-                        onStage = onStage,
-                        splitDepth = splitDepth + 1
-                    )
-                    out.addAll(halfSegs)
-                }
-                out
-            } finally {
-                halves.forEach { runCatching { it.file.delete() } }
-            }
-        }
-
-        onStage(TranscriptionStage.TRANSCRIBING)
-        val audioPart = JSONObject().apply {
-            put("type", "audio")
-            put("data", base64Audio)
-            put("mime_type", chunk.mimeType)
-        }
-
-        val responseJson = try {
-            executeInteractionsTranscription(
-                audioPart = audioPart,
-                hints = hints,
-                apiKey = apiKey,
-                timeoutMs = CHUNK_REQUEST_TIMEOUT_MS,
-                background = false
-            )
-        } catch (err: TimeoutCancellationException) {
-            splitAndRecurse()?.let { return it }
-            throw err
-        }
-
-        onStage(TranscriptionStage.AUDITING)
-        return try {
-            val parsed = parseInteractionsTranscriptionJson(
-                rawJson = responseJson,
-                chunkDurationMs = chunk.durationMs,
-                hints = hints,
-                allowEmpty = isMultiChunk
-            )
-            val calibratedWords = if (parsed.words.isEmpty()) {
-                emptyList()
-            } else {
-                AcousticTimestampCalibrator.calibrateChunkWords(
-                    words = parsed.words,
-                    chunkDurationMs = chunk.durationMs,
-                    profile = chunk.speechProfile
-                )
-            }
-            listOf(
-                ChunkTranscriptSegment(
-                    suggestedTitle = parsed.suggestedTitle,
-                    words = calibratedWords,
-                    chunkStartMs = chunk.startMs,
-                    chunkDurationMs = chunk.durationMs,
-                    overlapLeadingMs = chunk.overlapLeadingMs
-                )
-            )
-        } catch (jsonErr: Exception) {
-            if (jsonErr is LocalizedAppException || jsonErr is CancellationException) throw jsonErr
-            splitAndRecurse()?.let { return it }
-            throw jsonErr
         }
     }
 
@@ -1185,7 +1065,7 @@ class GeminiTranscriptionClient {
     suspend fun extractTextFromPdf(
         pdfFile: File,
         apiKey: String,
-        model: GeminiModelOption,
+        @Suppress("UNUSED_PARAMETER") model: GeminiModelOption = GeminiModelOption.FLASH_LITE,
         onStage: (TranscriptionStage) -> Unit
     ): Result<PdfAiExtractionResult> = withContext(Dispatchers.IO) {
         val cleanedKey = apiKey.trim()
@@ -1209,6 +1089,7 @@ class GeminiTranscriptionClient {
             )
         }
 
+        val ocrModel = GeminiModelOption.FLASH_LITE
         try {
             onStage(TranscriptionStage.PREPARING)
             val pdfBytes = pdfFile.readBytes()
@@ -1220,13 +1101,13 @@ class GeminiTranscriptionClient {
                 prompt = "Extract all readable book or document text from every page of this PDF in natural reading order, preserving paragraphs cleanly. Omit running page numbers or decorative headers and footers.",
                 schema = buildPdfSchemaJson(),
                 temperature = 0.1,
-                model = model
+                model = ocrModel
             )
 
             onStage(TranscriptionStage.UPLOADING)
             onStage(TranscriptionStage.TRANSCRIBING)
             val payload = executeGenerateContentWithRetry(
-                model = model,
+                model = ocrModel,
                 apiKey = cleanedKey,
                 bodyJson = bodyJson,
                 timeoutMs = PDF_REQUEST_TIMEOUT_MS
@@ -1627,15 +1508,24 @@ class GeminiTranscriptionClient {
                     includeCustomVocabulary = false
                     continue
                 }
-                // Fallback to secondary dedicated Transcribe model only if primary model ID is unavailable
+                // Fallback to secondary dedicated Transcribe model when primary model ID is unavailable
+                // OR when daily/request quota is exhausted (HTTP 429)
+                val isDailyQuotaExhausted = e.statusCode == 429 && (
+                    e.rawErrorMessage.contains("day", ignoreCase = true) ||
+                        e.rawErrorMessage.contains("quota", ignoreCase = true) ||
+                        e.rawErrorMessage.contains("limit", ignoreCase = true) ||
+                        e.rawErrorMessage.contains("exceeded", ignoreCase = true) ||
+                        attempt >= 1
+                    )
                 if (activeModelId == GeminiPipelineModels.TRANSCRIBE_PRIMARY &&
-                    (e.statusCode == 404 ||
+                    (isDailyQuotaExhausted ||
+                        e.statusCode == 404 ||
                         (e.statusCode == 400 &&
                             (e.rawErrorMessage.contains("model", ignoreCase = true) ||
                                 e.rawErrorMessage.contains("not found", ignoreCase = true) ||
                                 e.rawErrorMessage.contains("unsupported", ignoreCase = true))))
                 ) {
-                    Log.w(TAG, "Primary model $activeModelId unavailable; retrying with ${GeminiPipelineModels.TRANSCRIBE_SECONDARY}")
+                    Log.w(TAG, "Primary model $activeModelId unavailable or rate-limited (HTTP ${e.statusCode}); falling back to ${GeminiPipelineModels.TRANSCRIBE_SECONDARY}")
                     activeModelId = GeminiPipelineModels.TRANSCRIBE_SECONDARY
                     continue
                 }
@@ -2938,7 +2828,8 @@ class GeminiTranscriptionClient {
     internal fun alignWordsFromJson(
         rawJson: String,
         exactWords: List<SyncedWordEntity>,
-        durationMs: Long
+        durationMs: Long,
+        speechProfile: ChunkSpeechProfile? = null
     ): TranscriptionResult {
         if (exactWords.isEmpty()) {
             throw LocalizedAppException(
@@ -2951,22 +2842,46 @@ class GeminiTranscriptionClient {
         val suggestedTitle = parsed.optString("suggestedTitle", "").trim()
         val alignmentsArr = parsed.optJSONArray("alignments") ?: JSONArray()
 
-        val timingsByIndex = mutableMapOf<Int, Pair<Long, Long>>()
+        val rawTimings = mutableMapOf<Int, Pair<Long, Long>>()
+        var rawMaxEnd = 0L
         for (i in 0 until alignmentsArr.length()) {
             val item = alignmentsArr.optJSONObject(i) ?: continue
             val idx = item.optInt("index", -1)
-            if (idx !in exactWords.indices || idx in timingsByIndex) continue
+            if (idx !in exactWords.indices || idx in rawTimings) continue
             val start = item.optLong("startMs", -1L)
             if (start < 0L) continue
             val end = item.optLong("endMs", start + 180L).coerceAtLeast(start + 25L)
-            timingsByIndex[idx] = start to end
+            if (end > rawMaxEnd) rawMaxEnd = end
+            rawTimings[idx] = start to end
+        }
+
+        val effectiveDuration = maxOf(durationMs, rawMaxEnd)
+        val scaledTimings = if (durationMs > 0L && rawMaxEnd > durationMs) {
+            val scale = durationMs.toDouble() / rawMaxEnd.toDouble()
+            rawTimings.mapValues { (_, pair) ->
+                val s = (pair.first * scale).roundToLong().coerceIn(0L, durationMs)
+                val e = (pair.second * scale).roundToLong().coerceIn(s + 25L, durationMs + 150L)
+                s to e
+            }
+        } else {
+            rawTimings
+        }
+
+        val calibratedTimings = if (speechProfile != null && effectiveDuration > 0L && scaledTimings.isNotEmpty()) {
+            AcousticTimestampCalibrator.calibrateSparseTimings(
+                timings = scaledTimings,
+                chunkDurationMs = effectiveDuration,
+                profile = speechProfile
+            )
+        } else {
+            scaledTimings
         }
 
         return alignWordsFromAnchors(
             suggestedTitle = suggestedTitle,
-            timingsByIndex = timingsByIndex,
+            timingsByIndex = calibratedTimings,
             exactWords = exactWords,
-            durationMs = durationMs
+            durationMs = effectiveDuration
         )
     }
 

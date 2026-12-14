@@ -47,6 +47,11 @@ data class ChunkedAudioPlan(
     }
 }
 
+data class LocalAudioEnvelope(
+    val durationMs: Long,
+    val speechProfile: ChunkSpeechProfile?
+)
+
 internal object AudioChunker {
 
     internal const val TARGET_SAMPLE_RATE = 24_000
@@ -58,6 +63,162 @@ internal object AudioChunker {
     private const val FRAME_WINDOW_SAMPLES = 600 // 25 ms @ 24 kHz
     private const val FRAME_DURATION_MS = (FRAME_WINDOW_SAMPLES * 1000L) / TARGET_SAMPLE_RATE
     private const val CODEC_TIMEOUT_US = 10_000L
+
+    /**
+     * Performs a fast single-pass decode to compute exact audio duration and a 25 ms RMS
+     * speech envelope without writing temporary WAV chunk files or slicing the recording.
+     */
+    suspend fun analyzeAudioEnvelope(audioFile: File): LocalAudioEnvelope {
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        try {
+            extractor.setDataSource(audioFile.absolutePath)
+            val audioTrackIndex = findAudioTrackIndex(extractor)
+            require(audioTrackIndex >= 0) { "No audio track found in ${audioFile.name}" }
+            extractor.selectTrack(audioTrackIndex)
+
+            val trackFormat = extractor.getTrackFormat(audioTrackIndex)
+            val mime = trackFormat.getString(MediaFormat.KEY_MIME)
+                ?: throw IllegalStateException("Audio track missing MIME type")
+
+            var sampleRate = trackFormat.getIntOrDefault(MediaFormat.KEY_SAMPLE_RATE, 44_100)
+            var channelCount = trackFormat.getIntOrDefault(MediaFormat.KEY_CHANNEL_COUNT, 1).coerceAtLeast(1)
+            var pcmEncoding = trackFormat.getIntOrDefault(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+
+            val resampler = AntiAliasedResampler(
+                inputSampleRate = sampleRate,
+                outputSampleRate = TARGET_SAMPLE_RATE
+            )
+
+            var totalSamples = 0L
+            var windowSumSq = 0.0
+            var windowCount = 0
+            val frameRms = mutableListOf<Double>()
+
+            fun pushOutSample(sample: Short) {
+                totalSamples++
+                val d = sample.toDouble()
+                windowSumSq += d * d
+                windowCount++
+                if (windowCount >= FRAME_WINDOW_SAMPLES) {
+                    frameRms.add(sqrt(windowSumSq / windowCount))
+                    windowSumSq = 0.0
+                    windowCount = 0
+                }
+            }
+
+            fun processBuffer(buffer: ByteBuffer, offset: Int, size: Int) {
+                if (size <= 0) return
+                val dup = buffer.duplicate().apply {
+                    position(offset)
+                    limit(offset + size)
+                    order(ByteOrder.LITTLE_ENDIAN)
+                }
+                resampler.updateInputSampleRate(sampleRate)
+                decodeBufferToMonoSamples(
+                    buffer = dup,
+                    channelCount = channelCount,
+                    pcmEncoding = pcmEncoding
+                ) { monoSample ->
+                    resampler.pushSample(monoSample) { outSample ->
+                        pushOutSample(outSample)
+                    }
+                }
+            }
+
+            if (mime.equals(MediaFormat.MIMETYPE_AUDIO_RAW, ignoreCase = true)) {
+                val maxInputSize = trackFormat.getIntOrDefault(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
+                    .coerceIn(8 * 1024, 512 * 1024)
+                val rawBuffer = ByteBuffer.allocateDirect(maxInputSize)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    rawBuffer.clear()
+                    val sampleSize = extractor.readSampleData(rawBuffer, 0)
+                    if (sampleSize < 0) break
+                    processBuffer(rawBuffer, 0, sampleSize)
+                    extractor.advance()
+                }
+            } else {
+                codec = MediaCodec.createDecoderByType(mime).apply {
+                    configure(trackFormat, null, null, 0)
+                    start()
+                }
+                val bufferInfo = MediaCodec.BufferInfo()
+                var sawInputEos = false
+                var sawOutputEos = false
+                while (!sawOutputEos) {
+                    coroutineContext.ensureActive()
+                    if (!sawInputEos) {
+                        val inputIndex = codec.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                        if (inputIndex >= 0) {
+                            val inputBuffer = codec.getInputBuffer(inputIndex)
+                            if (inputBuffer != null) {
+                                inputBuffer.clear()
+                                val sampleSize = extractor.readSampleData(inputBuffer, 0)
+                                if (sampleSize < 0) {
+                                    codec.queueInputBuffer(
+                                        inputIndex,
+                                        0,
+                                        0,
+                                        0L,
+                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                                    )
+                                    sawInputEos = true
+                                } else {
+                                    val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
+                                    codec.queueInputBuffer(inputIndex, 0, sampleSize, ptsUs, 0)
+                                    extractor.advance()
+                                }
+                            }
+                        }
+                    }
+
+                    val outputIndex = codec.dequeueOutputBuffer(bufferInfo, CODEC_TIMEOUT_US)
+                    when {
+                        outputIndex >= 0 -> {
+                            val outputBuffer = codec.getOutputBuffer(outputIndex)
+                            if (outputBuffer != null &&
+                                bufferInfo.size > 0 &&
+                                (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0
+                            ) {
+                                processBuffer(outputBuffer, bufferInfo.offset, bufferInfo.size)
+                            }
+                            codec.releaseOutputBuffer(outputIndex, false)
+                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                sawOutputEos = true
+                            }
+                        }
+                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            val updated = codec.outputFormat
+                            sampleRate = updated.getIntOrDefault(MediaFormat.KEY_SAMPLE_RATE, sampleRate)
+                            channelCount = updated.getIntOrDefault(MediaFormat.KEY_CHANNEL_COUNT, channelCount).coerceAtLeast(1)
+                            pcmEncoding = updated.getIntOrDefault(MediaFormat.KEY_PCM_ENCODING, pcmEncoding)
+                        }
+                        outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
+                    }
+                }
+            }
+
+            if (windowCount > 0) {
+                frameRms.add(sqrt(windowSumSq / windowCount))
+            }
+            val totalMs = samplesInChunkToMs(totalSamples).coerceAtLeast(0L)
+            val profile = if (totalMs > 0L && frameRms.isNotEmpty()) {
+                AcousticTimestampCalibrator.buildSpeechProfileFromFrameRms(
+                    frameRmsValues = frameRms,
+                    frameDurationMs = FRAME_DURATION_MS,
+                    chunkDurationMs = totalMs
+                )
+            } else {
+                null
+            }
+            return LocalAudioEnvelope(durationMs = totalMs, speechProfile = profile)
+        } finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { extractor.release() }
+        }
+    }
 
     suspend fun chunkToWav(
         audioFile: File,

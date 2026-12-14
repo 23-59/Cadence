@@ -98,7 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.data.preferences.GeminiModelOption
+import com.example.data.preferences.GeminiPipelineModels
 import com.example.network.TranscriptionStage
 import com.example.service.TranscriptionEtaEstimator
 import com.example.service.TranscriptionNotificationHelper
@@ -112,7 +112,6 @@ import com.example.ui.components.formatDurationMs
 import com.example.ui.components.formatFileSize
 import com.example.ui.components.formatLocalizedNumber
 import com.example.ui.components.frostedGlass
-import com.example.ui.components.localizedShortName
 import com.example.ui.theme.AtelierCoverPalettes
 import com.example.ui.theme.CoverPalette
 import com.example.ui.theme.LocalActiveLocale
@@ -215,7 +214,7 @@ fun ImportScreen(
 
             StudioAiEngineCard(
                 geminiApiKeySet = prefs.geminiApiKey.isNotBlank(),
-                currentModel = prefs.geminiModel,
+                mode = form.mode,
                 enabled = !isBusy,
                 onClick = { showAiSettingsSheet = true }
             )
@@ -271,7 +270,6 @@ fun ImportScreen(
                     isRetranscribeMode = processState.isRetranscribeMode,
                     estimatedRemainingMs = processState.estimatedRemainingMs,
                     estimatedFinishTimeMs = processState.estimatedFinishTimeMs,
-                    model = prefs.geminiModel,
                     onCancel = viewModel::cancelActiveTranscription
                 )
             }
@@ -382,10 +380,8 @@ fun ImportScreen(
         val connectionTestState by viewModel.geminiConnectionTestState.collectAsStateWithLifecycle()
         GeminiAiSettingsSheet(
             currentApiKey = prefs.geminiApiKey,
-            currentModel = prefs.geminiModel,
             connectionTestState = connectionTestState,
             onSaveApiKey = viewModel::setGeminiApiKey,
-            onSelectModel = viewModel::setGeminiModel,
             onTestConnection = viewModel::testGeminiConnection,
             onResetConnectionTest = viewModel::resetGeminiConnectionTest,
             onDismiss = { showAiSettingsSheet = false }
@@ -396,7 +392,7 @@ fun ImportScreen(
 @Composable
 private fun StudioAiEngineCard(
     geminiApiKeySet: Boolean,
-    currentModel: GeminiModelOption,
+    mode: ImportMode,
     enabled: Boolean,
     onClick: () -> Unit
 ) {
@@ -445,8 +441,12 @@ private fun StudioAiEngineCard(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                val activePipelineEngine = when (mode) {
+                    ImportMode.AUTO_TRANSCRIBE -> GeminiPipelineModels.TRANSCRIBE_PRIMARY
+                    ImportMode.PDF_TEXT, ImportMode.SYNC_PROVIDED_TEXT -> GeminiPipelineModels.LATEST_FLASH_LITE
+                }
                 Text(
-                    text = "${currentModel.localizedShortName()} • ${stringResource(R.string.import_gemini_badge)}",
+                    text = "$activePipelineEngine • ${stringResource(R.string.import_gemini_badge_auto)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1507,7 +1507,6 @@ private fun LiquidWaveProcessingCard(
     isRetranscribeMode: Boolean = true,
     estimatedRemainingMs: Long? = null,
     estimatedFinishTimeMs: Long? = null,
-    model: GeminiModelOption,
     onCancel: () -> Unit = {}
 ) {
     val themeSpec = LocalAppThemeSpec.current
@@ -1618,8 +1617,13 @@ private fun LiquidWaveProcessingCard(
                             color = themeSpec.primary
                         )
                     }
+                    val pipelineModelId = if (isRetranscribeMode) {
+                        GeminiPipelineModels.TRANSCRIBE_PRIMARY
+                    } else {
+                        GeminiPipelineModels.LATEST_FLASH_LITE
+                    }
                     Text(
-                        text = stringResource(R.string.import_gemini_engine_footer, model.localizedShortName()),
+                        text = stringResource(R.string.import_gemini_engine_footer, pipelineModelId),
                         style = MaterialTheme.typography.labelSmall,
                         color = themeSpec.secondary
                     )

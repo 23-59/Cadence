@@ -302,7 +302,12 @@ class LocalizationAndFormatTest {
             "ai_pipeline_tts_title",
             "ai_pipeline_tts_desc",
             "ai_pipeline_companion_title",
-            "ai_pipeline_companion_desc"
+            "ai_pipeline_companion_desc",
+            "library_gemini_ready_meta_simple",
+            "import_gemini_badge_auto",
+            "ai_companion_model_picker_cd",
+            "ai_companion_model_picker_title",
+            "ai_companion_model_picker_subtitle"
         )
         geminiTtsSpeakerAndRoutingKeys.forEach { key ->
             val value = faEntries[key].orEmpty()

@@ -13,6 +13,7 @@ import com.example.R
 import com.example.data.local.BookEntity
 import com.example.data.local.BookSourceType
 import com.example.data.preferences.AppLanguage
+import com.example.data.preferences.GeminiModelOption
 import com.example.network.GeminiApiKeyMissingException
 import com.example.network.TranscriptionStage
 import com.example.util.UiText
@@ -258,7 +259,7 @@ class TranscriptionForegroundService : Service() {
                 providedText = providedText,
                 durationMs = durationMs,
                 apiKey = prefs.geminiApiKey,
-                model = prefs.geminiModel,
+                model = GeminiModelOption.FLASH_LITE,
                 hints = hints,
                 onStage = { stage ->
                     publishProgress(stage = stage, language = prefs.appLanguage)

@@ -109,7 +109,6 @@ import com.example.data.local.BookSourceType
 import com.example.data.preferences.AppAppearanceMode
 import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.AppThemePalette
-import com.example.data.preferences.GeminiModelOption
 import com.example.network.GeminiConnectionTestState
 import com.example.network.TranscriptionStage
 import com.example.service.TranscriptionEtaEstimator
@@ -131,7 +130,6 @@ import com.example.ui.components.formatLocalizedNumber
 import com.example.ui.components.formatMaskedGeminiKey
 import com.example.ui.components.formatWordCount
 import com.example.ui.components.localizedDisplayName
-import com.example.ui.components.localizedShortName
 import com.example.ui.theme.LocalActiveLocale
 import com.example.ui.theme.LocalAppThemeSpec
 import com.example.ui.theme.LocalIsDarkTheme
@@ -157,8 +155,7 @@ fun LibraryScreen(
     onSelectAppearanceMode: (AppAppearanceMode) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSetGeminiApiKey: (String) -> Unit,
-    onSetGeminiModel: (GeminiModelOption) -> Unit,
-    onTestGeminiConnection: (String, GeminiModelOption) -> Unit,
+    onTestGeminiConnection: (String) -> Unit,
     onResetGeminiConnectionTest: () -> Unit,
     onStartImport: (ImportMode) -> Unit,
     onOpenDemoGuide: () -> Unit,
@@ -224,11 +221,9 @@ fun LibraryScreen(
                 ) {
                     ShelfGeminiSetupCard(
                         apiKey = uiState.preferences.geminiApiKey,
-                        currentModel = uiState.preferences.geminiModel,
                         connectionTestState = uiState.geminiConnectionTestState,
                         isDark = isDark,
                         onSaveApiKey = onSetGeminiApiKey,
-                        onSelectModel = onSetGeminiModel,
                         onTestConnection = onTestGeminiConnection,
                         onResetConnectionTest = onResetGeminiConnectionTest,
                         modifier = Modifier
@@ -439,10 +434,8 @@ fun LibraryScreen(
     if (showAiSettingsSheet) {
         GeminiAiSettingsSheet(
             currentApiKey = uiState.preferences.geminiApiKey,
-            currentModel = uiState.preferences.geminiModel,
             connectionTestState = uiState.geminiConnectionTestState,
             onSaveApiKey = onSetGeminiApiKey,
-            onSelectModel = onSetGeminiModel,
             onTestConnection = onTestGeminiConnection,
             onResetConnectionTest = onResetGeminiConnectionTest,
             onDismiss = { showAiSettingsSheet = false }
@@ -622,12 +615,10 @@ private fun ShelfTopHeader(
 @Composable
 private fun ShelfGeminiSetupCard(
     apiKey: String,
-    currentModel: GeminiModelOption,
     connectionTestState: GeminiConnectionTestState,
     isDark: Boolean,
     onSaveApiKey: (String) -> Unit,
-    onSelectModel: (GeminiModelOption) -> Unit,
-    onTestConnection: (String, GeminiModelOption) -> Unit,
+    onTestConnection: (String) -> Unit,
     onResetConnectionTest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -688,8 +679,7 @@ private fun ShelfGeminiSetupCard(
                     )
                     Text(
                         text = stringResource(
-                            R.string.library_gemini_ready_meta,
-                            currentModel.localizedShortName(),
+                            R.string.library_gemini_ready_meta_simple,
                             maskedKey
                         ),
                         style = MaterialTheme.typography.bodySmall,
@@ -959,79 +949,6 @@ private fun ShelfGeminiSetupCard(
                     )
                 }
 
-                // Compact Horizontal Model Selector Row
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.library_gemini_model_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        items(
-                            items = GeminiModelOption.entries,
-                            key = { it.storageKey }
-                        ) { model ->
-                            val selected = model == currentModel
-                            val accent = when (model) {
-                                GeminiModelOption.GEMINI_2_5_FLASH -> themeSpec.primary
-                                GeminiModelOption.GEMINI_2_5_FLASH_LITE -> themeSpec.secondary
-                                GeminiModelOption.GEMINI_2_5_PRO -> themeSpec.tertiary
-                                GeminiModelOption.GEMINI_2_0_FLASH -> themeSpec.secondary
-                                GeminiModelOption.HYDROGEN -> themeSpec.meshOrb2
-                                GeminiModelOption.FLASH_LITE -> themeSpec.primary
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = if (selected) accent.copy(alpha = 0.22f) else themeSpec.innerSurface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) accent.copy(alpha = 0.65f) else themeSpec.innerBorder
-                                ),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        onSelectModel(model)
-                                        onResetConnectionTest()
-                                    }
-                                    .testTag("library_gemini_model_${model.storageKey}")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = accent,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                    }
-                                    Text(
-                                        text = model.localizedShortName(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // Compact Action Row: Test Connection + Save
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1043,7 +960,7 @@ private fun ShelfGeminiSetupCard(
                         enabled = canSave && connectionTestState !is GeminiConnectionTestState.Testing,
                         onClick = {
                             statusFeedback = null
-                            onTestConnection(keyInput.trim(), currentModel)
+                            onTestConnection(keyInput.trim())
                         },
                         modifier = Modifier
                             .weight(1.3f)

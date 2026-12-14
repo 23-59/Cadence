@@ -466,7 +466,6 @@ fun CadenceApp(
                                                 onSelectAppearanceMode = libraryViewModel::setAppAppearanceMode,
                                                 onSelectLanguage = libraryViewModel::setAppLanguage,
                                                 onSetGeminiApiKey = libraryViewModel::setGeminiApiKey,
-                                                onSetGeminiModel = libraryViewModel::setGeminiModel,
                                                 onTestGeminiConnection = libraryViewModel::testGeminiConnection,
                                                 onResetGeminiConnectionTest = libraryViewModel::resetGeminiConnectionTest,
                                                 onStartImport = { mode ->

@@ -45,6 +45,7 @@
     <string name="library_gemini_ready">جمینای زنده</string>
     <string name="library_gemini_setup_desc">ابتدا کلید دسترسی جمینای خود را تنظیم کنید تا توضیح هوشمند، تشخیص متن فایل‌های اسکن‌شده و همگام‌سازی صوتی فعال شوند.</string>
     <string name="library_gemini_ready_meta">%1$s • %2$s</string>
+    <string name="library_gemini_ready_meta_simple">کلید متصل • %1$s</string>
     <string name="library_gemini_connect_title">اتصال جمینای</string>
     <string name="library_gemini_connected_title">جمینای</string>
     <string name="library_gemini_connect_hint">کلید دسترسی جمینای را برای توضیح هوشمند، تشخیص متن و همگام‌سازی صدا وارد کنید.</string>
@@ -201,12 +202,15 @@
     <string name="ai_ask_send">ارسال پرسش</string>
     <string name="ai_thinking">جمینای در حال خواندن است…</string>
     <string name="ai_companion_empty_hint">یکی از گزینه‌های بالا را لمس کنید یا پرسش خود را بنویسید تا جمینای مضامین را تحلیل و بندها را روشن کند.</string>
+    <string name="ai_companion_model_picker_cd">انتخاب مدل گفتگوی همراه جمینای</string>
+    <string name="ai_companion_model_picker_title">مدل گفتگوی همراه جمینای</string>
+    <string name="ai_companion_model_picker_subtitle">مدل گفتگوی جمینای را برای پرسش و پاسخ و توضیح بخش‌ها انتخاب کنید</string>
 
-    <!-- Manual Gemini API Key & Low-Cost Model Selector -->
+    <!-- تنظیم کلید دستی جمینای و مسیربندی خودکار -->
     <string name="ai_settings_overline">موتور مستقیم جمینای</string>
-    <string name="ai_settings_title">کلید دسترسی و مدل جمینای</string>
-    <string name="ai_settings_subtitle">استفاده از کلید شخصی جمینای با مدل‌های اقتصادی</string>
-    <string name="ai_settings_button_cd">تنظیم کلید دسترسی و انتخاب مدل جمینای</string>
+    <string name="ai_settings_title">کلید دسترسی جمینای</string>
+    <string name="ai_settings_subtitle">مدیریت کلید شخصی جمینای و مسیربندی خودکار مدل‌ها</string>
+    <string name="ai_settings_button_cd">تنظیم کلید دسترسی جمینای</string>
     <string name="ai_api_key_label">کلید دستی جمینای</string>
     <string name="ai_api_key_placeholder">کلید دسترسی جمینای (AIza…) را وارد کنید</string>
     <string name="ai_api_key_save">ذخیره کلید</string>
@@ -222,7 +226,7 @@
     <string name="ai_api_key_clear_cd">پاک کردن کلید</string>
     <string name="ai_api_key_show_cd">نمایش کلید</string>
     <string name="ai_api_key_hide_cd">پنهان کردن کلید</string>
-    <string name="ai_api_key_configure_cta">تنظیم کلید دسترسی و مدل</string>
+    <string name="ai_api_key_configure_cta">تنظیم کلید دسترسی</string>
     <string name="ai_test_connection">تست اتصال</string>
     <string name="ai_testing_connection">در حال بررسی…</string>
     <string name="ai_test_connection_success">تأیید شد • %1$s (%2$s میلی‌ثانیه) — آماده ذخیره</string>
@@ -291,6 +295,7 @@
     <string name="import_scanned_pdf_action">استخراج با جمینای</string>
     <string name="import_offline_badge">استخراج فوری آفلاین • آماده برای تشخیص متن جمینای</string>
     <string name="import_gemini_badge">کلید دستی جمینای • مدل‌های اقتصادی</string>
+    <string name="import_gemini_badge_auto">مسیر خودکار</string>
     <string name="import_gemini_engine_footer">%1$s • کلید دستی</string>
     <string name="import_cover_style">طرح جلد</string>
     <string name="import_pick_cover">تصویر جلد</string>
@@ -656,6 +661,6 @@
     <string name="ai_pipeline_transcribe_desc">زمان‌بندی واژه‌ها و برچسب گویندگان</string>
     <string name="ai_pipeline_tts_title">گویندگی هوش مصنوعی</string>
     <string name="ai_pipeline_tts_desc">صداهای طبیعی و پراحساس استودیویی</string>
-    <string name="ai_pipeline_companion_title">استخراج متن، دستیار و همگام‌سازی</string>
-    <string name="ai_pipeline_companion_desc">از مدل فلش یا پرو انتخابی شما استفاده می‌کند</string>
+    <string name="ai_pipeline_companion_title">استخراج متن و همگام‌سازی</string>
+    <string name="ai_pipeline_companion_desc">استخراج دیداری سریع و تطبیق صوتی (انتخاب مدل گفتگو در همراه جمینای)</string>
 </resources>

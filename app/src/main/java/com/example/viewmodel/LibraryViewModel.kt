@@ -199,13 +199,7 @@ class LibraryViewModel(
         }
     }
 
-    fun setGeminiModel(model: GeminiModelOption) {
-        viewModelScope.launch {
-            preferencesRepository.setGeminiModel(model)
-        }
-    }
-
-    fun testGeminiConnection(apiKey: String, model: GeminiModelOption) {
+    fun testGeminiConnection(apiKey: String) {
         val trimmed = apiKey.trim()
         if (trimmed.isEmpty()) {
             _geminiConnectionTestState.value = GeminiConnectionTestState.Failure(
@@ -216,7 +210,7 @@ class LibraryViewModel(
         connectionTestJob?.cancel()
         connectionTestJob = viewModelScope.launch {
             _geminiConnectionTestState.value = GeminiConnectionTestState.Testing
-            val result = geminiClient.testConnection(trimmed, model)
+            val result = geminiClient.testConnection(trimmed, GeminiModelOption.FLASH_LITE)
             _geminiConnectionTestState.value = result.fold(
                 onSuccess = { verified ->
                     GeminiConnectionTestState.Success(

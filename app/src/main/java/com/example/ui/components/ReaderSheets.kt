@@ -52,6 +52,8 @@ import androidx.compose.material.icons.rounded.FormatUnderlined
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighlightOff
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
@@ -109,6 +111,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -960,16 +963,19 @@ fun GeminiCompanionSheet(
     bookTitle: String,
     state: AiCompanionState,
     geminiApiKeySet: Boolean = false,
-    currentModel: GeminiModelOption = GeminiModelOption.HYDROGEN,
+    currentModel: GeminiModelOption = GeminiModelOption.GEMINI_2_5_FLASH,
+    onSelectModel: (GeminiModelOption) -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
     onDismiss: () -> Unit,
     onRunAction: (AiCompanionAction, String) -> Unit
 ) {
     val themeSpec = LocalAppThemeSpec.current
+    val isDark = LocalIsDarkTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var questionText by remember { mutableStateOf("") }
     var lastAction by remember { mutableStateOf(AiCompanionAction.SUMMARY) }
     var lastQuestion by remember { mutableStateOf("") }
+    var showModelPicker by remember { mutableStateOf(false) }
 
     CadenceModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -980,14 +986,15 @@ fun GeminiCompanionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 22.dp, vertical = 8.dp)
                 .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -1025,32 +1032,183 @@ fun GeminiCompanionSheet(
                 FrostedGlassSurface(
                     shape = CircleShape,
                     style = FrostedGlassDefaults.pill(
+                        accentBorderTint = if (showModelPicker) themeSpec.primary else themeSpec.tertiary
+                    ),
+                    useLocalHaze = false,
+                    onClick = { showModelPicker = !showModelPicker },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("ai_companion_model_picker_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = currentModel.localizedShortName(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (showModelPicker) themeSpec.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = if (showModelPicker) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.ai_companion_model_picker_cd),
+                            tint = if (showModelPicker) themeSpec.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                FrostedGlassSurface(
+                    shape = CircleShape,
+                    style = FrostedGlassDefaults.pill(
                         accentBorderTint = if (geminiApiKeySet) themeSpec.secondary else MaterialTheme.colorScheme.error
                     ),
                     useLocalHaze = false,
                     onClick = onOpenAiSettings,
                     modifier = Modifier
+                        .size(40.dp)
                         .minimumInteractiveComponentSize()
                         .testTag("ai_companion_settings_button")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(40.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.Key,
                             contentDescription = stringResource(R.string.ai_settings_button_cd),
                             tint = if (geminiApiKeySet) themeSpec.secondary else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Text(
-                            text = currentModel.localizedShortName(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
-                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = showModelPicker) {
+                FrostedGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    style = FrostedGlassDefaults.elevatedCard(
+                        isDark = isDark,
+                        accentBorderTint = themeSpec.primary.copy(alpha = 0.55f)
+                    ),
+                    useLocalHaze = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai_companion_model_picker_panel")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.ai_companion_model_picker_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.ai_companion_model_picker_subtitle),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        GeminiModelOption.entries.forEach { model ->
+                            val selected = model == currentModel
+                            val modelAccent = when (model) {
+                                GeminiModelOption.GEMINI_2_5_FLASH -> themeSpec.primary
+                                GeminiModelOption.GEMINI_2_5_FLASH_LITE -> themeSpec.secondary
+                                GeminiModelOption.GEMINI_2_5_PRO -> themeSpec.tertiary
+                                GeminiModelOption.GEMINI_2_0_FLASH -> themeSpec.secondary
+                                GeminiModelOption.HYDROGEN -> themeSpec.meshOrb2
+                                GeminiModelOption.FLASH_LITE -> themeSpec.primary
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) modelAccent.copy(alpha = 0.14f) else themeSpec.innerSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) modelAccent.copy(alpha = 0.65f) else themeSpec.innerBorder
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        onSelectModel(model)
+                                        showModelPicker = false
+                                    }
+                                    .testTag("ai_companion_model_${model.storageKey}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = model.localizedDisplayName(),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = modelAccent.copy(alpha = 0.16f),
+                                                border = BorderStroke(1.dp, modelAccent.copy(alpha = 0.40f))
+                                            ) {
+                                                Text(
+                                                    text = model.localizedTierLabel(),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = modelAccent,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "${model.modelId} • ${model.localizedDescription()}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = FontFamily.Monospace
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(modelAccent),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = stringResource(R.string.selected),
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

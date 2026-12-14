@@ -651,5 +651,54 @@ class AudioAlignmentAndSyncTest {
         )!!
         assertEquals(listOf("Host", "Host"), edited.map { it.speakerLabel })
     }
+
+    @Test
+    fun geminiPipelineModels_routesSyncAndPdfToLatestFlashLite() {
+        assertEquals(
+            "gemini-3.5-flash-lite",
+            com.example.data.preferences.GeminiPipelineModels.LATEST_FLASH_LITE
+        )
+        assertEquals(
+            GeminiModelOption.FLASH_LITE.modelId,
+            com.example.data.preferences.GeminiPipelineModels.LATEST_FLASH_LITE
+        )
+        assertEquals(
+            "gemini-3.5-transcribe",
+            com.example.data.preferences.GeminiPipelineModels.TRANSCRIBE_PRIMARY
+        )
+    }
+
+    @Test
+    fun acousticTimestampCalibrator_buildsSpeechProfileAndCalibratesSparseTimings() {
+        // 4 seconds (160 frames x 25ms): 1s quiet, 2s loud speech, 1s quiet
+        val frames = (0 until 160).map { idx ->
+            if (idx in 40 until 120) 2_800.0 else 45.0
+        }
+        val profile = com.example.network.AcousticTimestampCalibrator.buildSpeechProfileFromFrameRms(
+            frameRmsValues = frames,
+            frameDurationMs = 25L,
+            chunkDurationMs = 4_000L
+        )
+        assertTrue(profile != null)
+        val nonNullProfile = profile!!
+        assertEquals(1_000L, nonNullProfile.speechStartMs)
+        assertEquals(3_000L, nonNullProfile.speechEndMs)
+
+        // Sparse timestamps drifting past speechEndMs get pulled back inside voiced window
+        val rawSparse = mapOf(
+            0 to (1_050L to 1_300L),
+            3 to (2_400L to 2_800L),
+            6 to (3_700L to 3_950L)
+        )
+        val calibrated = com.example.network.AcousticTimestampCalibrator.calibrateSparseTimings(
+            timings = rawSparse,
+            chunkDurationMs = 4_000L,
+            profile = nonNullProfile
+        )
+        assertEquals(3, calibrated.size)
+        assertTrue(calibrated[6]!!.second <= 3_100L)
+        assertTrue(calibrated[0]!!.first < calibrated[3]!!.first)
+        assertTrue(calibrated[3]!!.first < calibrated[6]!!.first)
+    }
 }
 

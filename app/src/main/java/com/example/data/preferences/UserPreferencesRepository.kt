@@ -117,6 +117,7 @@ object GeminiPipelineModels {
     const val TRANSCRIBE_PRIMARY = "gemini-3.5-transcribe"
     const val TRANSCRIBE_SECONDARY = "gemini-transcribe-1"
     const val FLASH_TTS = "gemini-3.8-flash-tts"
+    val LATEST_FLASH_LITE: String = GeminiModelOption.FLASH_LITE.modelId
 }
 
 enum class GeminiTtsStyleOption(

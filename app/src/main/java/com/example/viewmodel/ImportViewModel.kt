@@ -252,7 +252,7 @@ class ImportViewModel(
                 val result = geminiClient.extractTextFromPdf(
                     pdfFile = pdf.tempPdfFile,
                     apiKey = prefs.geminiApiKey,
-                    model = prefs.geminiModel,
+                    model = GeminiModelOption.FLASH_LITE,
                     onStage = { stage ->
                         _form.update {
                             it.copy(processState = ImportProcessState.Running(stage))
@@ -619,13 +619,7 @@ class ImportViewModel(
     val geminiConnectionTestState: StateFlow<GeminiConnectionTestState> = _geminiConnectionTestState.asStateFlow()
     private var connectionTestJob: Job? = null
 
-    fun setGeminiModel(model: GeminiModelOption) {
-        viewModelScope.launch {
-            preferencesRepository.setGeminiModel(model)
-        }
-    }
-
-    fun testGeminiConnection(apiKey: String, model: GeminiModelOption) {
+    fun testGeminiConnection(apiKey: String) {
         val trimmed = apiKey.trim()
         if (trimmed.isEmpty()) {
             _geminiConnectionTestState.value = GeminiConnectionTestState.Failure(
@@ -636,7 +630,7 @@ class ImportViewModel(
         connectionTestJob?.cancel()
         connectionTestJob = viewModelScope.launch {
             _geminiConnectionTestState.value = GeminiConnectionTestState.Testing
-            val result = geminiClient.testConnection(trimmed, model)
+            val result = geminiClient.testConnection(trimmed, GeminiModelOption.FLASH_LITE)
             _geminiConnectionTestState.value = result.fold(
                 onSuccess = { verified ->
                     GeminiConnectionTestState.Success(verified.model, verified.latencyMs)

@@ -45,6 +45,7 @@
     <string name="library_gemini_ready">Gemini Live</string>
     <string name="library_gemini_setup_desc">Set up your personal Gemini API key first to unlock AI Explain, scanned PDF OCR, and word-synced audio.</string>
     <string name="library_gemini_ready_meta">%1$s • %2$s</string>
+    <string name="library_gemini_ready_meta_simple">Key linked • %1$s</string>
     <string name="library_gemini_connect_title">Connect Gemini AI</string>
     <string name="library_gemini_connected_title">Gemini AI</string>
     <string name="library_gemini_connect_hint">Paste your API key to unlock AI Explain, OCR &amp; audio sync.</string>
@@ -201,12 +202,15 @@
     <string name="ai_ask_send">Send question</string>
     <string name="ai_thinking">Gemini is reading…</string>
     <string name="ai_companion_empty_hint">Tap an insight above or ask a question below to explore themes, clarify passages, or summarize this volume live with Gemini.</string>
+    <string name="ai_companion_model_picker_cd">Select companion chat model</string>
+    <string name="ai_companion_model_picker_title">Companion Chat Model</string>
+    <string name="ai_companion_model_picker_subtitle">Choose which Gemini chat model powers Q&amp;A and explanations</string>
 
-    <!-- Manual Gemini API Key & Low-Cost Model Selector -->
+    <!-- Manual Gemini API Key & Automatic Model Routing -->
     <string name="ai_settings_overline">DIRECT GEMINI ENGINE</string>
-    <string name="ai_settings_title">Gemini API &amp; Model</string>
-    <string name="ai_settings_subtitle">Use your personal Gemini API key with low-cost models</string>
-    <string name="ai_settings_button_cd">Configure Gemini API key and model</string>
+    <string name="ai_settings_title">Gemini API Key</string>
+    <string name="ai_settings_subtitle">Manage your personal key and automatic model pipelines</string>
+    <string name="ai_settings_button_cd">Configure Gemini API key</string>
     <string name="ai_api_key_label">Manual Gemini API Key</string>
     <string name="ai_api_key_placeholder">Paste your AIza… Gemini API key</string>
     <string name="ai_api_key_save">Save Key</string>
@@ -222,7 +226,7 @@
     <string name="ai_api_key_clear_cd">Clear API key</string>
     <string name="ai_api_key_show_cd">Show API key</string>
     <string name="ai_api_key_hide_cd">Hide API key</string>
-    <string name="ai_api_key_configure_cta">Configure API Key &amp; Model</string>
+    <string name="ai_api_key_configure_cta">Configure API Key</string>
     <string name="ai_test_connection">Test Connection</string>
     <string name="ai_testing_connection">Testing…</string>
     <string name="ai_test_connection_success">Verified • %1$s (%2$s ms) — ready to save</string>
@@ -291,6 +295,7 @@
     <string name="import_scanned_pdf_action">Extract with Gemini</string>
     <string name="import_offline_badge">Instant offline extraction • Gemini OCR ready</string>
     <string name="import_gemini_badge">Manual Gemini API Key • Low-Cost Models</string>
+    <string name="import_gemini_badge_auto">Automatic Pipeline</string>
     <string name="import_gemini_engine_footer">%1$s • Manual Key</string>
     <string name="import_cover_style">Edition Binding</string>
     <string name="import_pick_cover">Custom Cover</string>
@@ -656,6 +661,6 @@
     <string name="ai_pipeline_transcribe_desc">Word timestamps &amp; speaker labels</string>
     <string name="ai_pipeline_tts_title">AI Voice Narration</string>
     <string name="ai_pipeline_tts_desc">Natural &amp; expressive studio voices</string>
-    <string name="ai_pipeline_companion_title">PDF, Companion &amp; Text Sync</string>
-    <string name="ai_pipeline_companion_desc">Uses your selected Flash or Pro engine below</string>
+    <string name="ai_pipeline_companion_title">PDF OCR &amp; Text Sync</string>
+    <string name="ai_pipeline_companion_desc">Fast visual extraction &amp; audio alignment (Chat models in Companion)</string>
 </resources>

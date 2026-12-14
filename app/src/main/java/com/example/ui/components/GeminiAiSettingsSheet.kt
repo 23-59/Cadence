@@ -1,15 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -34,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -46,7 +36,6 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -71,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -147,11 +135,9 @@ fun GeminiModelOption.localizedTierLabel(): String = when (this) {
 @Composable
 fun GeminiAiSettingsSheet(
     currentApiKey: String,
-    currentModel: GeminiModelOption,
     connectionTestState: GeminiConnectionTestState = GeminiConnectionTestState.Idle,
     onSaveApiKey: (String) -> Unit,
-    onSelectModel: (GeminiModelOption) -> Unit,
-    onTestConnection: (String, GeminiModelOption) -> Unit = { _, _ -> },
+    onTestConnection: (String) -> Unit = {},
     onResetConnectionTest: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -391,14 +377,17 @@ fun GeminiAiSettingsSheet(
                             )
                             Surface(
                                 shape = CircleShape,
-                                color = themeSpec.primary.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, themeSpec.primary.copy(alpha = 0.42f))
+                                color = statusColor.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.42f))
                             ) {
                                 Text(
-                                    text = currentModel.localizedShortName(),
+                                    text = stringResource(
+                                        if (isKeySaved) R.string.ai_api_key_saved_badge
+                                        else R.string.ai_api_key_missing_badge
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = themeSpec.primary,
+                                    color = statusColor,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
                             }
@@ -577,7 +566,7 @@ fun GeminiAiSettingsSheet(
                             enabled = keyInput.isNotBlank() && connectionTestState !is GeminiConnectionTestState.Testing,
                             onClick = {
                                 statusFeedback = null
-                                onTestConnection(keyInput.trim(), currentModel)
+                                onTestConnection(keyInput.trim())
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -741,214 +730,13 @@ fun GeminiAiSettingsSheet(
                         icon = Icons.Rounded.AutoAwesome,
                         title = stringResource(R.string.ai_pipeline_companion_title),
                         subtitle = stringResource(R.string.ai_pipeline_companion_desc),
-                        modelBadge = currentModel.localizedShortName(),
+                        modelBadge = GeminiPipelineModels.LATEST_FLASH_LITE,
                         accent = themeSpec.tertiary
                     )
                 }
             }
 
-            // 3. Gemini Engine Selector Deck
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.ai_model_section_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = themeSpec.innerSurface,
-                        border = BorderStroke(1.dp, themeSpec.innerBorder)
-                    ) {
-                        Text(
-                            text = if (isKeySaved) stringResource(R.string.ai_api_key_saved_badge)
-                            else stringResource(R.string.ai_api_key_missing_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isKeySaved) themeSpec.secondary else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-
-                GeminiModelOption.entries.forEach { model ->
-                    val selected = model == currentModel
-                    val modelAccent = when (model) {
-                        GeminiModelOption.GEMINI_2_5_FLASH -> themeSpec.primary
-                        GeminiModelOption.GEMINI_2_5_FLASH_LITE -> themeSpec.secondary
-                        GeminiModelOption.GEMINI_2_5_PRO -> themeSpec.tertiary
-                        GeminiModelOption.GEMINI_2_0_FLASH -> themeSpec.secondary
-                        GeminiModelOption.HYDROGEN -> themeSpec.meshOrb2
-                        GeminiModelOption.FLASH_LITE -> themeSpec.primary
-                    }
-                    val modelIcon = when (model) {
-                        GeminiModelOption.GEMINI_2_5_FLASH -> Icons.Rounded.Bolt
-                        GeminiModelOption.GEMINI_2_5_FLASH_LITE -> Icons.Rounded.Speed
-                        GeminiModelOption.GEMINI_2_5_PRO -> Icons.Rounded.AutoAwesome
-                        GeminiModelOption.GEMINI_2_0_FLASH -> Icons.Rounded.VerifiedUser
-                        GeminiModelOption.HYDROGEN -> Icons.Rounded.GraphicEq
-                        GeminiModelOption.FLASH_LITE -> Icons.Rounded.Bolt
-                    }
-                    val cardScale by animateFloatAsState(
-                        targetValue = if (selected) 1.012f else 0.992f,
-                        animationSpec = spring(
-                            dampingRatio = 0.70f,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "gemini_model_scale_${model.storageKey}"
-                    )
-
-                    FrostedGlassSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        style = FrostedGlassDefaults.elevatedCard(
-                            isDark = isDark,
-                            accentBorderTint = if (selected) modelAccent else null
-                        ),
-                        useLocalHaze = false,
-                        onClick = {
-                            onSelectModel(model)
-                            onResetConnectionTest()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .scale(cardScale)
-                            .testTag("gemini_model_${model.storageKey}")
-                    ) {
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            if (selected) {
-                                Canvas(modifier = Modifier.matchParentSize()) {
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(
-                                                modelAccent.copy(alpha = 0.22f),
-                                                Color.Transparent
-                                            ),
-                                            center = Offset(size.width * 0.92f, size.height * 0.18f),
-                                            radius = size.width * 0.55f
-                                        ),
-                                        radius = size.width * 0.55f,
-                                        center = Offset(size.width * 0.92f, size.height * 0.18f)
-                                    )
-                                }
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 15.dp, vertical = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(RoundedCornerShape(13.dp))
-                                            .background(
-                                                if (selected) modelAccent.copy(alpha = 0.24f)
-                                                else themeSpec.innerSurface
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (selected) modelAccent.copy(alpha = 0.65f)
-                                                else themeSpec.innerBorder,
-                                                RoundedCornerShape(13.dp)
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = modelIcon,
-                                            contentDescription = null,
-                                            tint = if (selected) modelAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                        ) {
-                                            Text(
-                                                text = model.localizedDisplayName(),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = modelAccent.copy(alpha = if (selected) 0.22f else 0.12f),
-                                                border = BorderStroke(1.dp, modelAccent.copy(alpha = 0.40f))
-                                            ) {
-                                                Text(
-                                                    text = model.localizedTierLabel(),
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = modelAccent,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = model.modelId,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = FontFamily.Monospace
-                                            ),
-                                            color = themeSpec.textSecondary
-                                        )
-                                    }
-
-                                    if (selected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    Brush.linearGradient(
-                                                        listOf(themeSpec.meshOrb2, modelAccent)
-                                                    )
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = stringResource(R.string.selected),
-                                                tint = Color.White,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(26.dp)
-                                                .clip(CircleShape)
-                                                .border(1.5.dp, themeSpec.innerBorder, CircleShape)
-                                        )
-                                    }
-                                }
-
-                                Text(
-                                    text = model.localizedDescription(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Device-Only Privacy Assurance Pill
+            // 3. Device-Only Privacy Assurance Pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

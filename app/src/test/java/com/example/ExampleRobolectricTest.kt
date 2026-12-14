@@ -191,5 +191,47 @@ class ExampleRobolectricTest {
         assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
         assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
     }
+
+    @Test
+    fun `alignWordsFromJson calibrates single request alignment to speech profile`() {
+        val client = com.example.network.GeminiTranscriptionClient()
+        val exactWords = com.example.data.local.TextWordTokenizer.tokenizePlainText(
+            "Opening phrase continues smoothly until finale."
+        )
+        val rawJson = """
+            {
+              "suggestedTitle": "Single Request Sync",
+              "alignments": [
+                {"index": 0, "startMs": 1200, "endMs": 1700},
+                {"index": 2, "startMs": 4200, "endMs": 4800},
+                {"index": 5, "startMs": 9500, "endMs": 10000}
+              ]
+            }
+        """.trimIndent()
+        val profile = com.example.network.ChunkSpeechProfile(
+            speechStartMs = 1_000L,
+            speechEndMs = 8_000L,
+            voicedIntervals = listOf(com.example.network.SpeechInterval(1_000L, 8_000L)),
+            silenceGaps = listOf(
+                com.example.network.SpeechInterval(0L, 1_000L),
+                com.example.network.SpeechInterval(8_000L, 10_000L)
+            )
+        )
+
+        val result = client.alignWordsFromJson(
+            rawJson = rawJson,
+            exactWords = exactWords,
+            durationMs = 10_000L,
+            speechProfile = profile
+        )
+
+        assertEquals("Single Request Sync", result.suggestedTitle)
+        assertEquals(exactWords.size, result.words.size)
+        assertTrue(result.words.last().endMs <= 8_200L)
+        for (i in 0 until result.words.lastIndex) {
+            assertTrue(result.words[i].startMs < result.words[i + 1].startMs)
+            assertTrue(result.words[i].endMs <= result.words[i + 1].startMs)
+        }
+    }
 }
 

@@ -233,5 +233,100 @@ class ExampleRobolectricTest {
             assertTrue(result.words[i].endMs <= result.words[i + 1].startMs)
         }
     }
+
+    @Test
+    fun `gemini transcribe parser extracts word_timestamp annotations inside steps without duplicating outputs`() {
+        val client = com.example.network.GeminiTranscriptionClient()
+        val rawJson = """
+            {
+              "status": "completed",
+              "output_text": "Hello world. How are you?",
+              "outputs": [
+                {
+                  "type": "text",
+                  "text": "Hello world. How are you?"
+                }
+              ],
+              "steps": [
+                {
+                  "content": [
+                    {
+                      "role": "model",
+                      "parts": [{"text": "Hello world. How are you?"}],
+                      "annotations": [
+                        {"type": "word_timestamp", "text": "Hello", "start_offset": "0s", "end_offset": "0.45s", "speaker_label": "Speaker 1"},
+                        {"type": "word_timestamp", "text": "world.", "start_offset": "0.50s", "end_offset": "0.95s", "speaker_label": "Speaker 1"},
+                        {"type": "word_timestamp", "text": "How", "start_offset": "00:01.200", "end_offset": "00:01.550", "speaker_tag": "spk_1"},
+                        {"type": "word_timestamp", "text": "are", "start_offset": "1.60s", "end_offset": "1.80s", "speaker_tag": "spk_1"},
+                        {"type": "word_timestamp", "text": "you?", "start_offset": "1.85s", "end_offset": "2.25s", "speaker_tag": "spk_1"}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = client.parseInteractionsTranscriptionJson(
+            rawJson = rawJson,
+            chunkDurationMs = 3_000L,
+            allowEmpty = false
+        )
+
+        assertEquals(listOf("Hello", "world.", "How", "are", "you?"), parsed.words.map { it.text })
+        assertEquals(
+            listOf("Speaker 1", "Speaker 1", "Speaker 2", "Speaker 2", "Speaker 2"),
+            parsed.words.map { it.speakerLabel }
+        )
+        assertEquals(1_200L, parsed.words[2].startMs)
+    }
+
+    @Test
+    fun `gemini transcribe parser supports segments with ms fields and inherited speaker_id`() {
+        val client = com.example.network.GeminiTranscriptionClient()
+        val rawJson = """
+            {
+              "segments": [
+                {
+                  "speaker_id": "0",
+                  "words": [
+                    {"word": "First", "startMs": 100, "endMs": 420},
+                    {"word": "line.", "startMs": 440, "endMs": 860}
+                  ]
+                },
+                {
+                  "speaker_id": "1",
+                  "words": [
+                    {"word": "Second", "startMs": 1200, "endMs": 1650},
+                    {"word": "voice.", "startMs": 1680, "endMs": 2150}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = client.parseInteractionsTranscriptionJson(
+            rawJson = rawJson,
+            chunkDurationMs = 3_000L,
+            allowEmpty = false
+        )
+
+        assertEquals(listOf("First", "line.", "Second", "voice."), parsed.words.map { it.text })
+        assertEquals(listOf("Speaker 1", "Speaker 1", "Speaker 2", "Speaker 2"), parsed.words.map { it.speakerLabel })
+        assertEquals(100L, parsed.words[0].startMs)
+        assertEquals(1_200L, parsed.words[2].startMs)
+    }
+
+    @Test
+    fun `normalizeAudioMimeType normalizes non-standard android audio mimes`() {
+        val client = com.example.network.GeminiTranscriptionClient()
+        assertEquals("audio/wav", client.normalizeAudioMimeType("audio/x-wav"))
+        assertEquals("audio/mp4", client.normalizeAudioMimeType("audio/x-m4a"))
+        assertEquals("audio/mp4", client.normalizeAudioMimeType("audio/mp4a-latm"))
+        assertEquals("audio/ogg", client.normalizeAudioMimeType("audio/ogg; codecs=opus"))
+        assertEquals("audio/mpeg", client.normalizeAudioMimeType("audio/mp3"))
+        assertEquals("audio/mp4", client.normalizeAudioMimeType("application/octet-stream", java.io.File("voice.m4a")))
+    }
 }
+
 

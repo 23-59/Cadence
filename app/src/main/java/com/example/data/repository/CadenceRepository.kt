@@ -392,14 +392,25 @@ class CadenceRepository(
     }
 
     private fun normalizeAudioMime(rawMime: String, ext: String): String {
-        return when {
-            rawMime.startsWith("audio/") && rawMime != "audio/*" -> rawMime
-            ext == "wav" -> "audio/wav"
-            ext == "ogg" || ext == "opus" -> "audio/ogg"
-            ext == "m4a" -> "audio/mp4"
-            ext == "aac" -> "audio/aac"
-            ext == "flac" -> "audio/flac"
-            else -> "audio/mpeg"
+        val base = rawMime.substringBefore(';').trim().lowercase()
+        return when (base) {
+            "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave" -> "audio/wav"
+            "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/mp4a-latm", "video/mp4" -> "audio/mp4"
+            "audio/mpeg", "audio/mp3", "audio/x-mp3", "audio/x-mpeg", "audio/mpg" -> "audio/mpeg"
+            "audio/aac", "audio/x-aac" -> "audio/aac"
+            "audio/ogg", "audio/vorbis", "audio/opus", "application/ogg" -> "audio/ogg"
+            "audio/flac", "audio/x-flac" -> "audio/flac"
+            "audio/webm", "video/webm" -> "audio/webm"
+            else -> when {
+                base.startsWith("audio/") && base != "audio/*" -> base
+                ext == "wav" -> "audio/wav"
+                ext == "ogg" || ext == "opus" -> "audio/ogg"
+                ext == "m4a" -> "audio/mp4"
+                ext == "aac" -> "audio/aac"
+                ext == "flac" -> "audio/flac"
+                ext == "webm" -> "audio/webm"
+                else -> "audio/mpeg"
+            }
         }
     }
 }
